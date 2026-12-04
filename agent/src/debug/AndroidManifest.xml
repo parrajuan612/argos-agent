@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Solo en debug: testOnly permite quitar el Device Owner en desarrollo con
+     adb shell dpm remove-active-admin co.intact.argos.agent/.AgentAdminReceiver
+     (sin restablecer de fábrica la pistola). Se instala con "adb install -t". -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application
+        android:testOnly="true"
+        tools:ignore="HardcodedDebugMode" />
+</manifest>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Agente Intact</string>
+    <string name="admin_description">Administra la pistola Intact: modo kiosco, bloqueo y actualizaciones.</string>
+    <string name="provisioning_title">Preparación del equipo</string>
+    <string name="provisioning_logo_description">Intact Solutions</string>
+    <string name="step_device_owner">Administrador del dispositivo</string>
+    <string name="step_enroll">Enrolamiento con Intact</string>
+    <string name="step_policy">Política de la empresa</string>
+    <string name="step_argos_app">App Argos instalada</string>
+    <string name="step_done">Listo</string>
+    <string name="step_pending">Pendiente</string>
+    <string name="agent_version">Agente %1$s · API %2$d</string>
+    <string name="audit_title">Auditoría reciente</string>
+    <string name="audit_empty">Sin eventos todavía.</string>
+</resources>
