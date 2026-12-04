@@ -57,6 +57,13 @@ android {
     }
 
     signingConfigs {
+        // Misma llave debug que el agente usa para calcular TRUSTED_CALLERS (ver build.gradle.kts de la raíz).
+        getByName("debug") {
+            storeFile = rootProject.extra["debugKeystoreFile"] as File
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         create("untrusted") {
             storeFile = untrustedKeystore.get().asFile
             storePassword = "untrusted"

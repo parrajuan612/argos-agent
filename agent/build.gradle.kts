@@ -18,37 +18,8 @@ fun certSha256(
     return MessageDigest.getInstance("SHA-256").digest(cert.encoded).joinToString("") { "%02X".format(it) }
 }
 
-// Keystore debug estándar de Android. Si no existe (runner de CI recién creado), se crea igual que lo haría AGP.
-fun debugKeystore(): File {
-    val file = File(System.getProperty("user.home"), ".android/debug.keystore")
-    if (!file.exists()) {
-        file.parentFile.mkdirs()
-        val keytool = File(System.getProperty("java.home"), "bin/keytool").path
-        val process =
-            ProcessBuilder(
-                keytool,
-                "-genkeypair",
-                "-keystore",
-                file.path,
-                "-storepass",
-                "android",
-                "-keypass",
-                "android",
-                "-alias",
-                "androiddebugkey",
-                "-keyalg",
-                "RSA",
-                "-keysize",
-                "2048",
-                "-validity",
-                "10000",
-                "-dname",
-                "CN=Android Debug,O=Android,C=US",
-            ).inheritIO().start()
-        check(process.waitFor() == 0) { "No se pudo crear ${file.path}" }
-    }
-    return file
-}
+// Llave debug compartida (ver build.gradle.kts de la raíz).
+val debugKeystoreFile: File by rootProject.extra
 
 // trustedCallers de F1 (SDD §9.5). En F4 lo reemplaza la política firmada.
 // Formato: "paquete=SHA256|SHA256;paquete2=SHA256".
@@ -56,7 +27,7 @@ fun debugKeystore(): File {
 //   hash para que su rechazo demuestre la verificación del certificado y no solo la del paquete.
 // - release: viene de la variable de entorno ARGOS_TRUSTED_CALLERS; vacía = nadie autorizado.
 val debugTrustedCallers: String by lazy {
-    val sha = certSha256(debugKeystore(), "android")
+    val sha = certSha256(debugKeystoreFile, "android")
     "co.intact.argos.testclient=$sha;co.intact.argos.testclient.untrusted=$sha"
 }
 val releaseTrustedCallers: String = System.getenv("ARGOS_TRUSTED_CALLERS").orEmpty()
@@ -80,6 +51,12 @@ android {
     }
 
     signingConfigs {
+        getByName("debug") {
+            storeFile = debugKeystoreFile
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (releaseKeystorePath != null) {
             create("release") {
                 storeFile = file(releaseKeystorePath)
