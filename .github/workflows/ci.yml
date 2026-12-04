@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Compilar · lint · pruebas · APK firmado
+    runs-on: ubuntu-latest
+    env:
+      # En PRs desde forks no hay secretos: se compila sin firmar y se salta la firma.
+      HAS_SIGNING_KEY: ${{ secrets.AGENT_KEYSTORE_B64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sin llaves ni secretos en el repo
+        run: scripts/check-no-secrets.sh
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Lint, pruebas y compilación
+        run: >
+          ./gradlew --console=plain
+          ktlintCheck lint
+          :agent:testDebugUnitTest :agent-api:testDebugUnitTest :mock-server:test :tools:cli:test
+          assembleDebug :agent-api:assembleRelease :mock-server:installDist :tools:cli:installDist
+
+      # La llave de firma sale de los secretos de GitHub (llave de desarrollo hasta tener OCI Vault, SDD §11).
+      # Se escribe en el directorio temporal del runner y se borra al final aunque el job falle.
+      - name: Preparar llave de firma
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          AGENT_KEYSTORE_B64: ${{ secrets.AGENT_KEYSTORE_B64 }}
+        run: |
+          umask 077
+          printf '%s' "$AGENT_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/agent-release.jks"
+          echo "AGENT_KEYSTORE_PATH=$RUNNER_TEMP/agent-release.jks" >> "$GITHUB_ENV"
+
+      - name: APK de release firmado
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          AGENT_KEYSTORE_PASSWORD: ${{ secrets.AGENT_KEYSTORE_PASSWORD }}
+          AGENT_KEY_ALIAS: ${{ secrets.AGENT_KEY_ALIAS }}
+          AGENT_KEY_PASSWORD: ${{ secrets.AGENT_KEY_PASSWORD }}
+          ARGOS_TRUSTED_CALLERS: ${{ vars.ARGOS_TRUSTED_CALLERS }}
+        run: |
+          ./gradlew --console=plain :agent:assembleRelease
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$apksigner" verify --print-certs agent/build/outputs/apk/release/agent-release.apk
+
+      - name: Borrar llave de firma
+        if: always()
+        run: rm -f "$RUNNER_TEMP/agent-release.jks"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apks-y-reportes
+          path: |
+            agent/build/outputs/apk/**/*.apk
+            testclient/build/outputs/apk/**/*.apk
+            agent-api/build/outputs/aar/*.aar
+            **/build/reports/
+          if-no-files-found: warn
+
+  device-owner:
+    name: Device Owner en emulador API ${{ matrix.api }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 33] # SDD §0.7
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Compilar agente, pruebas y apps de prueba
+        run: ./gradlew --console=plain :agent:assembleDebug :agent:assembleDebugAndroidTest :testclient:assembleDebug
+
+      # Criterios de F1 (SDD §13): Device Owner por adb, llamador permitido, llamador rechazado y auditado.
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            scripts/verify-f1.sh --no-build
+            ./gradlew --console=plain :agent:connectedDebugAndroidTest
