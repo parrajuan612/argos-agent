@@ -113,6 +113,12 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: |
-            scripts/verify-f1.sh --no-build
-            ./gradlew --console=plain :agent:connectedDebugAndroidTest
+          script: DEVICE_LOG="$RUNNER_TEMP/device-owner-${{ matrix.api }}.log" scripts/ci-device-owner.sh
+
+      # Los logs de Actions piden iniciar sesión; las anotaciones no. Si falló, se publican las últimas líneas.
+      - name: Publicar diagnóstico de la falla
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/device-owner-${{ matrix.api }}.log"
+          [ -f "$log" ] || { echo "::error title=Emulador API ${{ matrix.api }}::No se generó el log (falló antes del script)"; exit 0; }
+          tail -n 40 "$log" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g' | sed 's/^/::error title=Emulador API ${{ matrix.api }} (últimas 40 líneas)::/'
