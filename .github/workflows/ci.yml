@@ -36,7 +36,7 @@ jobs:
         run: >
           ./gradlew --console=plain
           ktlintCheck lint
-          :agent:testDebugUnitTest :agent-api:testDebugUnitTest :mock-server:test :tools:cli:test
+          :protocol:test :agent:testDebugUnitTest :agent-api:testDebugUnitTest :mock-server:test :tools:cli:test
           assembleDebug :agent-api:assembleRelease :mock-server:installDist :tools:cli:installDist
 
       # La llave de firma sale de los secretos de GitHub (llave de desarrollo hasta tener OCI Vault, SDD §11).

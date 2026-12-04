@@ -24,6 +24,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "argos-agent"
 
+include(":protocol")
 include(":agent-api")
 include(":agent")
 include(":testclient")

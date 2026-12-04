@@ -70,9 +70,17 @@ android {
     buildTypes {
         debug {
             buildConfigField("String", "TRUSTED_CALLERS", "\"$debugTrustedCallers\"")
+            // F2 (decisión 4-dic): en desarrollo el kiosco abre la app Argos demo y deja lanzar el testclient.
+            buildConfigField("String", "HOME_PACKAGE", "\"com.vault.argos.demo\"")
+            buildConfigField("String", "DEV_EXTRA_PACKAGES", "\"co.intact.argos.testclient\"")
+            // Nunca se desactiva la depuración USB en debug: es la vía de rescate de la pistola de pruebas.
+            buildConfigField("boolean", "KEEP_USB_DEBUGGING", "true")
         }
         release {
             buildConfigField("String", "TRUSTED_CALLERS", "\"$releaseTrustedCallers\"")
+            buildConfigField("String", "HOME_PACKAGE", "\"com.vault.argos\"")
+            buildConfigField("String", "DEV_EXTRA_PACKAGES", "\"\"")
+            buildConfigField("boolean", "KEEP_USB_DEBUGGING", "false")
             optimization {
                 enable = false
             }
@@ -108,6 +116,7 @@ ksp {
 
 dependencies {
     implementation(project(":agent-api"))
+    implementation(project(":protocol"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

@@ -197,8 +197,8 @@ Documento JSON versionado y **firmado** por el servidor. El agente solo aplica p
   "version": 12,
   "tenantId": "t_cafe_wm",
   "kiosk": {
-    "homePackage": "co.intact.argos",
-    "allowedPackages": ["co.intact.argos", "co.intact.argos.agent", "<paquetes del fabricante>"],
+    "homePackage": "com.vault.argos",
+    "allowedPackages": ["com.vault.argos", "co.intact.argos.agent", "<paquetes del fabricante>"],
     "lockTaskFeatures": ["GLOBAL_ACTIONS"],
     "statusBarDisabled": true
   },
@@ -209,20 +209,22 @@ Documento JSON versionado y **firmado** por el servidor. El agente solo aplica p
   },
   "wifi": [{"ssid": "WM-Bodega", "security": "WPA2", "passwordRef": "secret:wifi/wm-bodega"}],
   "appConfig": {
-    "co.intact.argos": {"serverUrl": "https://api.intact.co", "siteId": "s_castellana", "defaultPowerDbm": 26}
+    "com.vault.argos": {"serverUrl": "https://api.intact.co", "siteId": "s_castellana", "defaultPowerDbm": 26}
   },
   "maintenance": {"maxMinutes": 30},
   "lease": {"enforced": true, "days": 7},
   "heartbeat": {"intervalMinutes": 15},
   "updates": {"channel": "stable", "window": "23:00-04:00", "timezone": "America/Bogota", "requireCharging": false, "minBatteryPct": 30},
+  "deviceTimezone": "America/Bogota",
   "branding": {"orgName": "Intact Solutions", "supportPhone": "+57 313 4963159", "lockScreenInfo": "Equipo de Intact Solutions · Soporte: +57 313 4963159"},
-  "trustedCallers": {"co.intact.argos": ["<sha256 cert app Argos>"]}
+  "trustedCallers": {"com.vault.argos": ["<sha256 cert app Argos>"]}
 }
 ```
 
 - `appConfig` se entrega con `DevicePolicyManager.setApplicationRestrictions()`; la app Argos lo lee con `RestrictionsManager` y escucha `ACTION_APPLICATION_RESTRICTIONS_CHANGED`. Esto cubre "potencia por defecto" (A26) sin AIDL.
 - Aplicación **idempotente**: aplicar dos veces la misma política no cambia nada.
 - Las contraseñas Wi-Fi viajan cifradas, nunca en texto plano en logs.
+- `deviceTimezone` (agregado en F2, 4-dic-2026): zona horaria que el agente fija en el equipo con `setTimeZone` (las pistolas vienen de fábrica en `Asia/Shanghai`). No confundir con `updates.timezone`, que solo define la ventana de actualizaciones.
 
 ### 9.2 Comandos remotos
 Entregados en la respuesta del latido; cada uno con `id`, `tipo`, `parámetros`, `vence`, firma. El agente responde `ack` con resultado.
@@ -375,7 +377,7 @@ Orden sugerido con el resto del trabajo de Juan: F1 → (J4, J5 para desbloquear
 | 12 | Logo | Vector generado del PNG (`intact_solutions_logo.svg` oscuro y `_blanco.svg`). Sirve para pantallas; para grabado en carcasa conviene el archivo original del diseñador |
 
 ### Pendientes (no bloquean F1)
-- **Nombre de paquete (`applicationId`) de la app Argos — Alexis.** Es el "nombre interno" con que Android reconoce una app (p. ej. `co.intact.argos`); el usuario no lo ve. El agente lo necesita para saber qué app dejar abierta en el kiosco y cuál actualizar. Alexis lo ve en `app/build.gradle(.kts)` → `applicationId`, o en la pistola con `adb shell pm list packages | grep -i argos`. Si ya existe, se respeta; si no, se usa `co.intact.argos`. Después de la primera entrega a un cliente **no se cambia**. El del agente queda fijo: `co.intact.argos.agent`.
+- ~~Nombre de paquete de la app Argos~~ **Resuelto (4-dic):** la app ya existe como `com.vault.argos` y se respeta (en desarrollo, `com.vault.argos.demo`). Reconfirmar con Alexis. El del agente queda fijo: `co.intact.argos.agent`.
 - **Juanda:** cláusulas de bloqueo por licencia (comodato y venta) y aviso de tratamiento de datos (Ley 1581). Sin GPS en v1.
 - **Paquetes del fabricante** necesarios dentro del kiosco: se levantan en F2.
 - **Cotización de firmware con marca** a Rayoutek (§17).
