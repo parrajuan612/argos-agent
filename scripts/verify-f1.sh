@@ -17,7 +17,16 @@ TRUSTED_APK=testclient/build/outputs/apk/trusted/debug/testclient-trusted-debug.
 UNTRUSTED_APK=testclient/build/outputs/apk/untrusted/debug/testclient-untrusted-debug.apk
 
 pass() { echo "  ✔ $*"; }
-fail() { echo "  ✘ $*" >&2; exit 1; }
+# En GitHub Actions las fallas salen como anotación del check (visibles sin abrir el log).
+annotate() { [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::error title=verify-f1::$*" || true; }
+fail() {
+  echo "  ✘ $*" >&2
+  annotate "$*"
+  exit 1
+}
+trap 'rc=$?; annotate "línea $LINENO: \"$BASH_COMMAND\" terminó con código $rc"' ERR
+# Tiempo máximo (s) para que el cliente de prueba responda; los emuladores de CI son lentos.
+CLIENT_TIMEOUT=${CLIENT_TIMEOUT:-60}
 
 if [[ "${1:-}" != "--no-build" ]]; then
   ./gradlew --console=plain -q :agent:assembleDebug :testclient:assembleDebug
@@ -26,6 +35,7 @@ fi
 adb wait-for-device
 sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
 echo "Dispositivo: $(adb shell getprop ro.product.model | tr -d '\r') · API $sdk"
+echo "Cuentas: $(adb shell dumpsys account | grep -c 'Account {' || true) · usuarios: $(adb shell pm list users | grep -c UserInfo || true)"
 (( sdk >= 29 )) || fail "minSdk del agente es 29"
 
 echo "1) Device Owner"
@@ -33,7 +43,8 @@ adb install -r -t "$AGENT_APK" >/dev/null
 if adb shell dpm list-owners | grep -q "$AGENT_PKG"; then
   pass "ya era Device Owner"
 else
-  adb shell dpm set-device-owner "$ADMIN"
+  out=$(adb shell dpm set-device-owner "$ADMIN" 2>&1) || fail "dpm set-device-owner falló: $out"
+  echo "$out"
 fi
 adb shell dpm list-owners | grep -q "$AGENT_PKG" || fail "el agente no quedó como Device Owner"
 pass "$(adb shell dpm list-owners | tr -d '\r' | grep "$AGENT_PKG")"
@@ -50,15 +61,15 @@ else
 fi
 
 run_client() { # $1=paquete → imprime la línea RESULT del cliente
-  adb logcat -c
+  adb logcat -c || true # en algunos emuladores falla al limpiar un buffer; no es crítico
   adb shell am force-stop "$1"
   adb shell am start -W -n "$1/co.intact.argos.testclient.MainActivity" >/dev/null
-  for _ in $(seq 1 20); do
+  for _ in $(seq 1 $((CLIENT_TIMEOUT * 2))); do
     line=$(adb logcat -d -s ArgosTestClient:I | grep -m1 "RESULT=" || true)
     [[ -n "$line" ]] && { echo "$line"; return; }
     sleep 0.5
   done
-  echo "SIN_RESPUESTA"
+  echo "SIN_RESPUESTA en ${CLIENT_TIMEOUT}s: $(adb logcat -d -s ArgosTestClient:* ArgosAudit:* AndroidRuntime:E | tail -5 | tr '\n' ' ')"
 }
 
 echo "3) Llamador con firma permitida"
