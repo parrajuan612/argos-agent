@@ -7,6 +7,8 @@ import android.content.ServiceConnection
 import android.os.Bundle
 import android.os.IBinder
 import android.util.Log
+import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 import co.intact.argos.agent.api.ArgosAgentApi
 import co.intact.argos.agent.api.IArgosAgent
@@ -18,6 +20,7 @@ import co.intact.argos.agent.api.IArgosAgent
 class MainActivity : Activity() {
     private lateinit var output: TextView
     private var bound = false
+    private var agent: IArgosAgent? = null
 
     private val connection =
         object : ServiceConnection {
@@ -27,20 +30,41 @@ class MainActivity : Activity() {
             ) {
                 val result =
                     try {
-                        "RESULT=OK apiVersion=${IArgosAgent.Stub.asInterface(service).apiVersion}"
+                        val bound = IArgosAgent.Stub.asInterface(service)
+                        agent = bound
+                        "RESULT=OK apiVersion=${bound.apiVersion}"
                     } catch (e: SecurityException) {
                         "RESULT=SECURITY_EXCEPTION ${e.message}"
                     }
                 report(result)
             }
 
-            override fun onServiceDisconnected(name: ComponentName) = Unit
+            override fun onServiceDisconnected(name: ComponentName) {
+                agent = null
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         output = TextView(this).apply { setPadding(48, 48, 48, 48) }
-        setContentView(output)
+        val maintenance =
+            Button(this).apply {
+                setText(R.string.request_maintenance)
+                setOnClickListener {
+                    try {
+                        agent?.requestMaintenance()
+                    } catch (e: SecurityException) {
+                        report("RESULT=SECURITY_EXCEPTION ${e.message}")
+                    }
+                }
+            }
+        setContentView(
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(output)
+                addView(maintenance)
+            },
+        )
         bound = bindService(ArgosAgentApi.bindIntent(), connection, Context.BIND_AUTO_CREATE)
         if (!bound) report("RESULT=BIND_FAILED")
     }

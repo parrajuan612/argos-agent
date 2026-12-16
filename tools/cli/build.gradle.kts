@@ -14,6 +14,8 @@ application {
 }
 
 dependencies {
+    implementation(project(":protocol"))
+    implementation(libs.zxing.core)
     implementation(libs.clikt)
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.cio)

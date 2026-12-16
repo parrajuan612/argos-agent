@@ -36,7 +36,7 @@ jobs:
         run: >
           ./gradlew --console=plain
           ktlintCheck lint
-          :agent:testDebugUnitTest :agent-api:testDebugUnitTest :mock-server:test :tools:cli:test
+          :protocol:test :agent:testDebugUnitTest :agent-api:testDebugUnitTest :mock-server:test :tools:cli:test
           assembleDebug :agent-api:assembleRelease :mock-server:installDist :tools:cli:installDist
 
       # La llave de firma sale de los secretos de GitHub (llave de desarrollo hasta tener OCI Vault, SDD §11).
@@ -101,6 +101,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+
+      # Llaves de desbloqueo desechables para verify-f2 (se compilan en el agente debug).
+      - name: Llaves de desarrollo y CLI
+        run: |
+          ./gradlew --console=plain -q :tools:cli:installDist
+          tools/cli/build/install/argos-cli/bin/argos-cli dev init
 
       - name: Compilar agente, pruebas y apps de prueba
         run: ./gradlew --console=plain :agent:assembleDebug :agent:assembleDebugAndroidTest :testclient:assembleDebug

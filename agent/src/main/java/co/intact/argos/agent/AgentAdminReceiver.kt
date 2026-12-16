@@ -8,6 +8,7 @@ import android.content.Intent
 import co.intact.argos.agent.audit.AuditActor
 import co.intact.argos.agent.audit.AuditResult
 import co.intact.argos.agent.audit.AuditType
+import co.intact.argos.agent.state.AgentEvent
 
 /**
  * Receptor de administración del dispositivo. El componente `co.intact.argos.agent/.AgentAdminReceiver`
@@ -28,11 +29,21 @@ class AgentAdminReceiver : DeviceAdminReceiver() {
         )
     }
 
+    /** Con `adb shell dpm set-device-owner` el aviso de propietario llega aparte de onEnabled. */
+    override fun onReceive(
+        context: Context,
+        intent: Intent,
+    ) {
+        super.onReceive(context, intent)
+        if (intent.action == DevicePolicyManager.ACTION_DEVICE_OWNER_CHANGED) context.agentApp.coordinator.start()
+    }
+
     override fun onDisabled(
         context: Context,
         intent: Intent,
     ) {
         context.agentApp.auditLog.log(AuditType.ADMIN_DISABLED, AuditActor.SYSTEM, "", AuditResult.OK)
+        context.agentApp.coordinator.dispatch(AgentEvent.DeviceOwnerRemoved)
     }
 
     override fun onProfileProvisioningComplete(

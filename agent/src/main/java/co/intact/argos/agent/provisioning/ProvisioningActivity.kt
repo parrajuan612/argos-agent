@@ -36,6 +36,7 @@ class ProvisioningActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        agentApp.coordinator.start()
         val dpm = getSystemService(DevicePolicyManager::class.java)
         renderSteps(
             listOf(
