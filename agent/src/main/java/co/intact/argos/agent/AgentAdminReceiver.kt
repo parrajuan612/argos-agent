@@ -50,7 +50,7 @@ class AgentAdminReceiver : DeviceAdminReceiver() {
         context: Context,
         intent: Intent,
     ) {
-        // F3: aquí arranca el enrolamiento con los extras del QR (enrollmentToken, tenantId, apiUrl).
+        enrollmentFromExtras(intent)?.let(context.agentApp::requestEnrollment)
         context.agentApp.auditLog.log(
             AuditType.PROVISIONING_COMPLETE,
             AuditActor.SYSTEM,

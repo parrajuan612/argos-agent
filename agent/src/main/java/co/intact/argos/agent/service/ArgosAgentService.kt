@@ -6,6 +6,7 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.RemoteCallbackList
 import android.os.RemoteException
+import co.intact.argos.agent.DeviceTelemetry
 import co.intact.argos.agent.agentApp
 import co.intact.argos.agent.api.AgentState
 import co.intact.argos.agent.api.ArgosAgentApi
@@ -16,24 +17,21 @@ import co.intact.argos.agent.api.ITokenCallback
 import co.intact.argos.agent.audit.AuditActor
 import co.intact.argos.agent.audit.AuditResult
 import co.intact.argos.agent.audit.AuditType
+import co.intact.argos.agent.identity.NotEnrolledException
 import co.intact.argos.agent.kiosk.AgentPanelActivity
 import co.intact.argos.agent.security.CallerCheck
 import co.intact.argos.agent.state.AgentMode
 import co.intact.argos.agent.state.AgentStatus
+import kotlinx.coroutines.launch
+import java.io.IOException
+import java.security.GeneralSecurityException
 
 /**
  * Servicio AIDL para la app Argos (SDD §9.5). Cada método verifica primero al llamador;
  * si no está en trustedCallers lanza SecurityException y deja evento AIDL_CALLER_REJECTED.
- * La identidad definitiva y el token llegan en F3.
  */
 class ArgosAgentService : Service() {
     private val listeners = RemoteCallbackList<IAgentListener>()
-
-    @Volatile private var busy = false
-
-    @Volatile private var unsyncedCount = 0
-
-    @Volatile private var lastSyncAt = 0L
 
     private val statusListener: (AgentStatus) -> Unit = { status ->
         synchronized(listeners) {
@@ -65,8 +63,13 @@ class ArgosAgentService : Service() {
 
             override fun getDeviceIdentity(): DeviceIdentity {
                 enforceTrustedCaller("getDeviceIdentity")
-                // F3: deviceId/tenantId salen del enrolamiento.
-                return DeviceIdentity(deviceId = agentApp.deviceId, tenantId = "", serial = "", enrolled = false)
+                val current = agentApp.identity.identity
+                return DeviceIdentity(
+                    deviceId = current?.deviceId.orEmpty(),
+                    tenantId = current?.tenantId.orEmpty(),
+                    serial = DeviceTelemetry.serial(),
+                    enrolled = current != null,
+                )
             }
 
             override fun getState(): AgentState {
@@ -77,7 +80,7 @@ class ArgosAgentService : Service() {
 
             override fun getDeviceToken(cb: ITokenCallback?) {
                 enforceTrustedCaller("getDeviceToken")
-                cb?.onError(ArgosAgentApi.ERROR_NOT_ENROLLED, "El equipo aún no está enrolado")
+                if (cb != null) agentApp.appScope.launch { deliverToken(cb) }
             }
 
             override fun setBusy(
@@ -85,7 +88,7 @@ class ArgosAgentService : Service() {
                 reason: String?,
             ) {
                 enforceTrustedCaller("setBusy")
-                this@ArgosAgentService.busy = busy
+                agentApp.appReport.busy = busy
             }
 
             override fun setSyncStatus(
@@ -93,8 +96,8 @@ class ArgosAgentService : Service() {
                 lastSyncAt: Long,
             ) {
                 enforceTrustedCaller("setSyncStatus")
-                this@ArgosAgentService.unsyncedCount = unsyncedCount
-                this@ArgosAgentService.lastSyncAt = lastSyncAt
+                agentApp.appReport.unsyncedCount = unsyncedCount
+                agentApp.appReport.lastSyncAt = lastSyncAt
             }
 
             override fun requestMaintenance() {
@@ -138,6 +141,23 @@ class ArgosAgentService : Service() {
         agentApp.statusListeners.remove(statusListener)
         listeners.kill()
         super.onDestroy()
+    }
+
+    private fun deliverToken(cb: ITokenCallback) {
+        try {
+            try {
+                val token = agentApp.identity.token()
+                cb.onToken(token.value, token.expiresAt)
+            } catch (e: NotEnrolledException) {
+                cb.onError(ArgosAgentApi.ERROR_NOT_ENROLLED, e.message)
+            } catch (e: IOException) {
+                cb.onError(ArgosAgentApi.ERROR_NETWORK, e.message)
+            } catch (e: GeneralSecurityException) {
+                cb.onError(ArgosAgentApi.ERROR_INTERNAL, e.javaClass.simpleName)
+            }
+        } catch (_: RemoteException) {
+            // El cliente murió antes de recibir la respuesta.
+        }
     }
 
     /** Devuelve el paquete autorizado o lanza SecurityException (y audita el rechazo). */

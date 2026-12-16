@@ -102,11 +102,8 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      # Llaves de desbloqueo desechables para verify-f2 (se compilan en el agente debug).
-      - name: Llaves de desarrollo y CLI
-        run: |
-          ./gradlew --console=plain -q :tools:cli:installDist
-          tools/cli/build/install/argos-cli/bin/argos-cli dev init
+      - name: CLI y mock-server
+        run: ./gradlew --console=plain -q :tools:cli:installDist :mock-server:installDist
 
       - name: Compilar agente, pruebas y apps de prueba
         run: ./gradlew --console=plain :agent:assembleDebug :agent:assembleDebugAndroidTest :testclient:assembleDebug

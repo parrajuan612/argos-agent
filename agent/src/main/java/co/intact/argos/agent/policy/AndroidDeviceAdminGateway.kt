@@ -23,6 +23,7 @@ class AndroidDeviceAdminGateway(
 ) : DeviceAdminGateway {
     override fun apply(config: DeviceConfig) {
         grantOwnPermissions()
+        IntactWallpaper.apply(context)
         setHomeEnabled(config.persistentHome)
         dpm.setOrganizationName(admin, config.organizationName)
         dpm.setDeviceOwnerLockScreenInfo(admin, config.lockScreenInfo)
@@ -53,6 +54,7 @@ class AndroidDeviceAdminGateway(
         val permissions =
             buildList {
                 add(Manifest.permission.CAMERA)
+                add(Manifest.permission.READ_PHONE_STATE)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
             }
         permissions.forEach {

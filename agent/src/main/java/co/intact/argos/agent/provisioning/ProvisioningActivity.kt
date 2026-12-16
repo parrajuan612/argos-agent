@@ -6,9 +6,11 @@ import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.TextView
 import co.intact.argos.agent.BuildConfig
+import co.intact.argos.agent.DeviceTelemetry
 import co.intact.argos.agent.R
 import co.intact.argos.agent.agentApp
 import co.intact.argos.agent.api.ArgosAgentApi
+import co.intact.argos.agent.state.AgentMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -41,9 +43,10 @@ class ProvisioningActivity : Activity() {
         renderSteps(
             listOf(
                 R.string.step_device_owner to dpm.isDeviceOwnerApp(packageName),
-                R.string.step_enroll to false,
-                R.string.step_policy to false,
-                R.string.step_argos_app to false,
+                R.string.step_enroll to agentApp.identity.enrolled,
+                R.string.step_policy to (agentApp.coordinator.status.mode == AgentMode.KIOSK),
+                R.string.step_argos_app to
+                    DeviceTelemetry.appVersion(this, agentApp.policy().kiosk.homePackage).isNotEmpty(),
             ),
         )
         uiScope.launch {

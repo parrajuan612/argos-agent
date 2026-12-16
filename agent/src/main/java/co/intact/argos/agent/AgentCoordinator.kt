@@ -26,8 +26,8 @@ class AgentCoordinator(
     private val engine: PolicyEngine,
     private val policy: () -> Policy,
     private val isDeviceOwner: () -> Boolean,
-    /** False si no habría forma de salir del kiosco (sin llaves de desbloqueo y sin vía de rescate). */
-    private val canEnterKiosk: Boolean,
+    /** §5: se entra al kiosco solo después de enrolar; sin llaves del servidor no habría cómo salir. */
+    private val canEnterKiosk: () -> Boolean,
     private val effects: AgentEffects,
     private val audit: (type: String, detail: String, result: String) -> Unit,
 ) {
@@ -45,7 +45,7 @@ class AgentCoordinator(
         dispatch(AgentEvent.Tick)
         val before = status
         if (status.mode == AgentMode.UNMANAGED) dispatch(AgentEvent.DeviceOwnerGranted)
-        if (status.mode == AgentMode.PROVISIONING && canEnterKiosk) dispatch(AgentEvent.ProvisioningCompleted)
+        if (status.mode == AgentMode.PROVISIONING && canEnterKiosk()) dispatch(AgentEvent.ProvisioningCompleted)
         if (!restored && status == before) {
             applyPolicy(status)
             effects.sync(status)

@@ -30,15 +30,8 @@ val debugTrustedCallers: String by lazy {
     val sha = certSha256(debugKeystoreFile, "android")
     "co.intact.argos.testclient=$sha;co.intact.argos.testclient.untrusted=$sha"
 }
-// Llaves de desarrollo de `argos-cli dev init` (fuera del repo). Solo entran en el APK debug.
-val argosDevDir = File(System.getenv("ARGOS_DEV_DIR") ?: "${System.getProperty("user.home")}/.argos-dev")
-
-fun devKey(name: String): String =
-    File(argosDevDir, name)
-        .takeIf { it.isFile }
-        ?.readText()
-        ?.trim()
-        .orEmpty()
+// Pines de la llave pública del servidor (§9.4), "sha256/…,sha256/…": principal y respaldo.
+val apiPins: String = System.getenv("ARGOS_API_PINS").orEmpty()
 
 val releaseTrustedCallers: String = System.getenv("ARGOS_TRUSTED_CALLERS").orEmpty()
 
@@ -87,18 +80,18 @@ android {
                 "DEV_EXTRA_PACKAGES",
                 "\"co.intact.argos.testclient,co.intact.argos.testclient.untrusted\"",
             )
-            buildConfigField("String", "DEV_UNLOCK_PUBLIC_KEY", "\"${devKey("ed25519.pub")}\"")
-            buildConfigField("String", "DEV_DEVICE_SECRET", "\"${devKey("device-secret")}\"")
             // Nunca se desactiva la depuración USB en debug: es la vía de rescate de la pistola de pruebas.
             buildConfigField("boolean", "KEEP_USB_DEBUGGING", "true")
+            buildConfigField("String", "API_PINS", "\"$apiPins\"")
+            buildConfigField("boolean", "ALLOW_LOCAL_CLEARTEXT", "true")
         }
         release {
             buildConfigField("String", "TRUSTED_CALLERS", "\"$releaseTrustedCallers\"")
             buildConfigField("String", "HOME_PACKAGE", "\"com.vault.argos\"")
             buildConfigField("String", "DEV_EXTRA_PACKAGES", "\"\"")
             buildConfigField("boolean", "KEEP_USB_DEBUGGING", "false")
-            buildConfigField("String", "DEV_UNLOCK_PUBLIC_KEY", "\"\"")
-            buildConfigField("String", "DEV_DEVICE_SECRET", "\"\"")
+            buildConfigField("String", "API_PINS", "\"$apiPins\"")
+            buildConfigField("boolean", "ALLOW_LOCAL_CLEARTEXT", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -140,6 +133,8 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.zxing.embedded)
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.okhttp)
     ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.junit)

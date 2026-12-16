@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import co.intact.argos.agent.api.ArgosAgentApi
 import co.intact.argos.agent.api.IArgosAgent
+import co.intact.argos.agent.api.ITokenCallback
 
 /**
  * Hace bind al agente y llama getApiVersion(). Escribe el resultado en pantalla y en logcat
@@ -21,6 +22,24 @@ class MainActivity : Activity() {
     private lateinit var output: TextView
     private var bound = false
     private var agent: IArgosAgent? = null
+
+    // Nunca se escribe el token completo: solo que llegó y cuándo vence.
+    private val tokenCallback =
+        object : ITokenCallback.Stub() {
+            override fun onToken(
+                token: String,
+                expiresAt: Long,
+            ) = log("TOKEN=OK length=${token.length} expiresAt=$expiresAt")
+
+            override fun onError(
+                code: Int,
+                message: String?,
+            ) = log("TOKEN=ERROR code=$code $message")
+
+            private fun log(text: String) {
+                Log.i(TAG, "$packageName $text")
+            }
+        }
 
     private val connection =
         object : ServiceConnection {
@@ -32,7 +51,10 @@ class MainActivity : Activity() {
                     try {
                         val bound = IArgosAgent.Stub.asInterface(service)
                         agent = bound
-                        "RESULT=OK apiVersion=${bound.apiVersion}"
+                        val version = bound.apiVersion
+                        val identity = bound.deviceIdentity
+                        bound.getDeviceToken(tokenCallback)
+                        "RESULT=OK apiVersion=$version enrolled=${identity.enrolled} deviceId=${identity.deviceId}"
                     } catch (e: SecurityException) {
                         "RESULT=SECURITY_EXCEPTION ${e.message}"
                     }

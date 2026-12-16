@@ -14,6 +14,7 @@ class UnlockVerifierTest {
     private val secret = ByteArray(32) { it.toByte() }
     private var now = 1_800_000_000_000L
     private var nonces = 0
+    private var serverOffset = 0L
     private val audit = mutableListOf<String>()
     private val store =
         object : UnlockStore {
@@ -30,12 +31,13 @@ class UnlockVerifierTest {
         UnlockVerifier(
             store = store,
             deviceId = { DEVICE },
-            publicKeys = listOf(keys.publicKey),
-            mac = { HmacCode.hmacSha256(secret, it) },
+            publicKeys = { listOf(keys.publicKey) },
+            mac = { { data -> HmacCode.hmacSha256(secret, data) } },
             maxMinutes = { 30 },
             audit = { detail, result -> audit += "$result $detail" },
             clock = { now },
             newNonce = { "AAAAA${2 + nonces++}" },
+            serverClock = { now + serverOffset },
         )
 
     private fun token(nonce: String = verifier.currentNonce()) =
@@ -60,6 +62,15 @@ class UnlockVerifierTest {
         val text = token()
         now += 11 * 60_000
         assertTrue(verifier.submitQr(text) is UnlockResult.Rejected)
+    }
+
+    @Test
+    fun conElRelojAtrasadoValeLaHoraDelServidor() {
+        val issuedByServer =
+            UnlockToken.issue(keys.privateKey, DEVICE, verifier.currentNonce(), 30, now / 1000 + 8 * 60)
+        assertEquals(UnlockResult.Rejected("NOT_YET_VALID"), verifier.submitQr(issuedByServer))
+        serverOffset = 8 * 60_000L
+        assertEquals(UnlockResult.Accepted(30, MaintenanceVia.SIGNED_QR), verifier.submitQr(issuedByServer))
     }
 
     @Test

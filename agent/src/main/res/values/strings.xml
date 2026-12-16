@@ -22,6 +22,7 @@
     <string name="tool_settings">Ajustes</string>
     <string name="tool_wifi">Wi-Fi</string>
     <string name="panel_info">ID del equipo: %1$s\nAgente %2$s\nSoporte Intact: %3$s</string>
+    <string name="panel_sync">Buscar instrucciones</string>
     <string name="panel_close">Cerrar</string>
     <string name="locked_title">Equipo bloqueado</string>
     <string name="locked_support">Soporte Intact: %1$s</string>

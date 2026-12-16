@@ -4,6 +4,22 @@ import android.annotation.SuppressLint
 import android.app.Application
 import android.app.admin.DevicePolicyManager
 import android.content.Context
+import co.intact.argos.protocol.HeartbeatRequest
+import co.intact.argos.agent.net.HttpAgentApi
+import co.intact.argos.agent.net.HeartbeatSender
+import co.intact.argos.agent.net.ApiEndpointPolicy
+import co.intact.argos.agent.net.AgentWork
+import co.intact.argos.agent.net.AgentApi
+import co.intact.argos.agent.identity.PrefsIdentityStore
+import co.intact.argos.agent.identity.PendingEnrollment
+import co.intact.argos.agent.identity.IdentityManager
+import co.intact.argos.agent.identity.AndroidDeviceCrypto
+import androidx.work.Configuration
+import android.os.UserManager
+import android.os.Build
+import android.os.SystemClock
+import android.net.Network
+import android.net.ConnectivityManager
 import android.provider.Settings
 import android.util.Log
 import co.intact.argos.agent.audit.AuditActor
@@ -24,21 +40,25 @@ import co.intact.argos.agent.state.StateMachine
 import co.intact.argos.agent.unlock.PrefsUnlockStore
 import co.intact.argos.agent.unlock.UnlockVerifier
 import co.intact.argos.protocol.Ed25519
-import co.intact.argos.protocol.HmacCode
 import co.intact.argos.protocol.Policy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import java.util.Base64
 import java.util.concurrent.CopyOnWriteArraySet
 
 /** Composición del agente: dependencias de vida igual a la del proceso. */
-class ArgosAgentApp : Application() {
+class ArgosAgentApp :
+    Application(),
+    Configuration.Provider {
+    override val workManagerConfiguration: Configuration get() = Configuration.Builder().build()
+
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val database by lazy { AuditDatabase.create(this) }
+
     val auditLog: AuditLog by lazy {
-        AuditLog(AuditDatabase.create(this).auditDao(), appScope, mirrorToLogcat = BuildConfig.DEBUG)
+        AuditLog(database.auditDao(), appScope, mirrorToLogcat = BuildConfig.DEBUG)
     }
 
     val callerVerifier: CallerVerifier by lazy {
@@ -48,29 +68,101 @@ class ArgosAgentApp : Application() {
     /** F2: política local de desarrollo; en F4 llega firmada del servidor. */
     fun policy(): Policy = DevPolicy.current()
 
-    /** Identidad temporal hasta el enrolamiento de F3. */
-    val deviceId: String by lazy {
+    private val endpoints by lazy {
+        ApiEndpointPolicy(
+            BuildConfig.API_PINS.split(',').map(String::trim).filter(String::isNotEmpty),
+            BuildConfig.ALLOW_LOCAL_CLEARTEXT,
+        )
+    }
+
+    private fun api(apiUrl: String): AgentApi = HttpAgentApi(apiUrl, endpoints)
+
+    private val identityStore by lazy { PrefsIdentityStore(this) }
+
+    private val deviceCrypto by lazy { AndroidDeviceCrypto() }
+
+    val identity: IdentityManager by lazy {
+        IdentityManager(
+            store = identityStore,
+            crypto = deviceCrypto,
+            api = ::api,
+            hardware = { IdentityManager.Hardware(DeviceTelemetry.serial(), Build.MODEL) },
+            audit = { detail, result -> auditLog.log(AuditType.ENROLLMENT, AuditActor.SYSTEM, detail, result) },
+            monotonic = SystemClock::elapsedRealtime,
+            bootCount = { Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, 0) },
+        )
+    }
+
+    /** El que asigna el servidor; antes de enrolar, uno temporal. */
+    val deviceId: String
+        get() = identity.identity?.deviceId ?: temporaryId
+
+    private val temporaryId: String by lazy {
         @SuppressLint("HardwareIds")
         val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
         "dev-" + androidId.orEmpty().take(8)
     }
 
+    val appReport = AppReport()
+
+    val heartbeat: HeartbeatSender by lazy {
+        HeartbeatSender(identity, database.auditDao(), ::api, ::telemetry)
+    }
+
+    // Solo se informa el espacio libre; no se va a reservar.
+    @SuppressLint("UsableSpace")
+    private fun telemetry() =
+        HeartbeatRequest(
+            state = coordinator.status.mode.name,
+            agentVersion = BuildConfig.VERSION_NAME,
+            appVersion = DeviceTelemetry.appVersion(this, policy().kiosk.homePackage),
+            policyVersion = policy().version,
+            batteryPct = DeviceTelemetry.batteryPct(this),
+            freeStorageBytes = filesDir.usableSpace,
+            wifiRssi = DeviceTelemetry.wifiRssi(this),
+            unsyncedCount = appReport.unsyncedCount,
+            lastSyncAt = appReport.lastSyncAt,
+        )
+
+    private fun isLocal(apiUrl: String) = endpoints.isLocal(apiUrl)
+
+    /** Pide enrolar (QR o adb); se completa en segundo plano, con reintentos. */
+    fun requestEnrollment(request: PendingEnrollment) {
+        if (identity.enrolled) return
+        identityStore.pending = request
+        AgentWork.enroll(this, isLocal(request.apiUrl))
+    }
+
+    /** Enrola lo pendiente, entra al kiosco y empieza a latir. */
+    fun completeEnrollment() {
+        val request = identityStore.pending ?: return
+        if (!identity.enrolled) identity.enroll(request)
+        coordinator.start()
+        startHeartbeat()
+    }
+
+    fun heartbeatNow() {
+        identity.identity?.let { AgentWork.heartbeatNow(this, isLocal(it.apiUrl)) }
+    }
+
+    private fun startHeartbeat() {
+        val current = identity.identity ?: return
+        AgentWork.scheduleHeartbeat(this, policy().heartbeat.intervalMinutes, isLocal(current.apiUrl))
+        heartbeatNow()
+    }
+
     /** Quienes quieren enterarse de los cambios de estado (el servicio AIDL). */
     val statusListeners = CopyOnWriteArraySet<(AgentStatus) -> Unit>()
 
-    private val unlockPublicKeys: List<ByteArray> by lazy {
-        listOfNotNull(Ed25519.decodeKey(BuildConfig.DEV_UNLOCK_PUBLIC_KEY))
-    }
-
     val unlockVerifier: UnlockVerifier by lazy {
-        val secret = BuildConfig.DEV_DEVICE_SECRET.takeIf { it.isNotEmpty() }?.let { Base64.getUrlDecoder().decode(it) }
         UnlockVerifier(
             store = PrefsUnlockStore(this),
             deviceId = { deviceId },
-            publicKeys = unlockPublicKeys,
-            mac = secret?.let { key -> { data: ByteArray -> HmacCode.hmacSha256(key, data) } },
+            publicKeys = { listOfNotNull(identity.identity?.let { Ed25519.decodeKey(it.serverKey) }) },
+            mac = { if (identity.enrolled) deviceCrypto.unlockMac() else null },
             maxMinutes = { policy().maintenance.maxMinutes },
             audit = { detail, result -> auditLog.log(AuditType.UNLOCK_ATTEMPT, AuditActor.LOCAL, detail, result) },
+            serverClock = { identity.serverNow() },
         )
     }
 
@@ -94,8 +186,7 @@ class ArgosAgentApp : Application() {
             engine = engine,
             policy = ::policy,
             isDeviceOwner = { dpm.isDeviceOwnerApp(packageName) },
-            // Debug es testOnly (se puede quitar por adb). Un release sin llaves quedaría sin salida.
-            canEnterKiosk = BuildConfig.DEBUG || unlockPublicKeys.isNotEmpty(),
+            canEnterKiosk = { identity.enrolled },
             effects = AndroidAgentEffects(this) { status -> statusListeners.forEach { it(status) } },
             audit = { type, detail, result ->
                 if (BuildConfig.DEBUG) Log.d(AuditLog.TAG, "$type $detail $result")
@@ -108,7 +199,25 @@ class ArgosAgentApp : Application() {
         super.onCreate()
         appScope.launch { auditLog.prune() }
         coordinator.start()
+        resumeNetworkWork()
     }
+
+    /** Al arrancar el proceso y cada vez que vuelve la red (§9.4). */
+    fun resumeNetworkWork() {
+        if (!getSystemService(UserManager::class.java).isUserUnlocked) return
+        identityStore.pending?.let { AgentWork.enroll(this, isLocal(it.apiUrl)) }
+        startHeartbeat()
+        if (!watchingNetwork) {
+            watchingNetwork = true
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) = heartbeatNow()
+                },
+            )
+        }
+    }
+
+    private var watchingNetwork = false
 }
 
 val Context.agentApp: ArgosAgentApp
