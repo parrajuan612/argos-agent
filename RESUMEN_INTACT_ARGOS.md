@@ -4,12 +4,16 @@ Actualizado: 16-dic-2026. Fuente de verdad: [docs/SDD_argos-agent.md](docs/SDD_a
 
 ## 1. Dónde vamos
 
-| Fase | Rama | Estado |
+| Fase (SDD §13) | Qué entrega | Estado |
 |---|---|---|
-| **F1 · J8 · SCRUM-81** | `feature/f1-scrum-81` | ✅ En `main` (PR #1). |
-| **F2 · J9 · SCRUM-83 (parte local)** | `feature/f2-scrum-83` | ✅ En `main` (PR #2), CI en verde con emulador API 31 y 33. Pendientes en equipo real: §2. |
-| **F3 · SCRUM-203** | `feature/f3-scrum-203` | 🟡 Construida y probada en la pistola; PR contra `main` en revisión (falta ver el emulador de CI). |
-| F4–F6 | — | Pendientes |
+| **F1** · SCRUM-81 | Proyecto, CI, Device Owner, AIDL, auditoría | ✅ En `main` (PR #1) |
+| **F2** · SCRUM-83 (local) | Kiosco, modo técnico, bloqueo, QR y código | ✅ En `main` (PR #2). Faltan pruebas físicas (§2) |
+| **F3** · SCRUM-203 | Enrolamiento, identidad, token, heartbeat | 🟡 Probada en la pistola; [PR #3](https://github.com/parrajuan612/argos-agent/pull/3) abierto (su CI y el merge se ven ahí) |
+| **F4** · SCRUM-83 (remota) + SCRUM-86 | Comandos, licencia, política firmada, Wi-Fi | ⬜ Siguiente |
+| **F5** · SCRUM-218 | Actualización e instalación silenciosas | ⬜ |
+| **F6** | Prueba en N78 real, aprovisionamiento por QR, checklist | ⬜ Necesita la N78 |
+
+Van 2 fases en `main` y una en revisión, de 6.
 
 ### F1 (hecho)
 - Módulos: `agent`, `agent-api` (AIDL `IArgosAgent`, AAR), `testclient`, `mock-server` (Ktor, rutas §10 en 501), `tools/cli` (`argos-cli ping`).
@@ -37,21 +41,45 @@ Actualizado: 16-dic-2026. Fuente de verdad: [docs/SDD_argos-agent.md](docs/SDD_a
 
 ## 2. Qué falta
 
-1. Ver el job de emulador del PR de F3 (`verify-f3` se estrena ahí) y hacer el merge.
-2. **Escanear un QR real** con la cámara; la lectura del token se probó por adb.
-3. Descubrir los paquetes del fabricante para `DevPolicy.VENDOR_PACKAGES` (lectura RFID dentro del kiosco).
-4. Probar el APK de release minificado en un equipo (R8 solo se ha compilado).
-5. Para F4: la atestación lleva como reto el primer token de enrolamiento; si ese intento falla y se usa otro token,
-   el certificado queda con el reto viejo. Resolverlo antes de que el servidor verifique la atestación.
+### Para cerrar F3
+1. CI del PR #3 en verde (`verify-f3` se estrena en el emulador) y merge.
 
-**Ojo con DuraSpeed** (función de MediaTek activa en la pistola): con la app Argos al frente bloqueó el comando de
-depuración enviado por adb (`suppress to start process of staticReceiver`). El arranque, el vencimiento del
-mantenimiento, "Terminar" (también con Ajustes al frente) y el heartbeat periódico sí llegaron en las pruebas
-(plazos de minutos). Si `verify-*.sh` dice que el agente no
-responde, traerlo al frente y repetir. Falta observarlo tras horas de uso y preguntar a Rayoutek cómo desactivarlo o
-excluir el agente.
+### Pruebas físicas pendientes (arrastradas de F2 y F3)
+- Escanear un QR real con la cámara; la lectura del token se probó por adb.
+- Lectura RFID dentro del kiosco: descubrir los paquetes del fabricante para `DevPolicy.VENDOR_PACKAGES`.
+- APK de release minificado en un equipo (R8 solo se ha compilado).
 
-**Criterios de aceptación F2 (§13):** tras reinicio vuelve a KIOSCO; no se sale con botones de sistema; QR válido abre mantenimiento y vence solo; QR reusado o vencido se rechaza; 5 códigos fallidos → espera; todo auditado.
+### F4 (siguiente)
+- Comandos remotos en la respuesta del heartbeat, firmados, con `ack`: `LOCK`/`UNLOCK`, `START`/`END_MAINTENANCE`, `SYNC_POLICY`, `REBOOT`, `RESET_APP_DATA`, `WIPE`, `COLLECT_DIAGNOSTICS`.
+- Licencia firmada de 7 días (§7) y aviso 48 h antes.
+- Política firmada del servidor en lugar de `DevPolicy`, con `trustedCallers`, `appConfig` y Wi-Fi.
+- Aceptación: `LOCK`/`UNLOCK` desde la CLI en ≤ 1 latido; licencia vencida bloquea; política con firma inválida se rechaza y se conserva la anterior; `RESET_APP_DATA` se niega con datos sin sincronizar.
+- Cuidado: `WIPE` borra el equipo; **no probarlo en la única pistola** sin decidirlo antes.
+
+### F5 y F6
+- F5: manifiesto firmado, instalación silenciosa, autoactualización, canal canary.
+- F6: N78 real, aprovisionamiento por QR (§12) y checklist de entrega.
+
+### Fuera del código
+| Quién | Qué |
+|---|---|
+| Alexis | Confirmar `com.vault.argos`, contrato AIDL y botón "Modo técnico" en la app |
+| Juanda | Cláusulas de bloqueo por licencia y aviso de datos (Ley 1581) |
+| Rayoutek | Cotización de firmware con marca (§17) y cómo excluir el agente de DuraSpeed |
+| Juan / Alexis | Llaves de producción en OCI Vault, 2 respaldos fuera de línea (§11) |
+| Juan | Endpoints `/agent` en el servidor real (hoy solo el mock) |
+
+### Cosas a vigilar
+
+- **DuraSpeed** (función de MediaTek activa en la pistola): con la app Argos al frente bloqueó a veces el comando de
+  depuración enviado por adb (`suppress to start process of staticReceiver`). El arranque, el vencimiento del
+  mantenimiento, "Terminar" (también con Ajustes al frente) y el heartbeat periódico sí llegaron, en plazos de
+  minutos. Si `verify-*.sh` dice que el agente no responde, traerlo al frente y repetir. Falta observarlo tras horas
+  de uso.
+- **Atestación (F4):** lleva como reto el primer token de enrolamiento; si ese intento falla y se usa otro token, el
+  certificado queda con el reto viejo. Resolverlo antes de que el servidor la verifique.
+- **Reloj y licencia (F4):** la política exige hora automática; en una pistola sin internet hay que confirmar que el
+  reloj no quede mal sin forma de corregirlo.
 
 ## 3. Decisiones tomadas (no re-preguntar)
 
