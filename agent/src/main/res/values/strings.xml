@@ -13,4 +13,30 @@
     <string name="agent_version">Agente %1$s · API %2$d</string>
     <string name="audit_title">Auditoría reciente</string>
     <string name="audit_empty">Sin eventos todavía.</string>
+    <string name="device_id">ID del equipo: %1$s</string>
+    <string name="kiosk_preparing">Preparando el equipo…</string>
+    <string name="kiosk_app_missing">La app Argos no está instalada. Comunícate con soporte Intact.</string>
+    <string name="maintenance_title">Modo técnico</string>
+    <string name="maintenance_text">El equipo vuelve al kiosco al terminar el tiempo.</string>
+    <string name="maintenance_end">Terminar</string>
+    <string name="tool_settings">Ajustes</string>
+    <string name="tool_wifi">Wi-Fi</string>
+    <string name="panel_info">ID del equipo: %1$s\nAgente %2$s\nSoporte Intact: %3$s</string>
+    <string name="panel_close">Cerrar</string>
+    <string name="locked_title">Equipo bloqueado</string>
+    <string name="locked_support">Soporte Intact: %1$s</string>
+    <string name="locked_reason_admin">Motivo: bloqueo administrativo</string>
+    <plurals name="locked_reason_lease">
+        <item quantity="one">Motivo: sin contacto con Intact por %1$d día</item>
+        <item quantity="many">Motivo: sin contacto con Intact por %1$d de días</item>
+        <item quantity="other">Motivo: sin contacto con Intact por %1$d días</item>
+    </plurals>
+    <string name="challenge_instructions">Dicta este código a Intact y escanea el QR que te envíen.</string>
+    <string name="challenge_code_hint">Código de 8 dígitos</string>
+    <string name="challenge_submit">Validar código</string>
+    <string name="challenge_cancel">Cancelar</string>
+    <string name="challenge_blocked">En espera</string>
+    <string name="challenge_wait">Demasiados intentos. Espera %1$d:%2$02d.</string>
+    <string name="challenge_rejected">No se aceptó: %1$s</string>
+    <string name="challenge_not_allowed">El equipo no permite modo técnico en este estado.</string>
 </resources>

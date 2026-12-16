@@ -12,7 +12,10 @@ abstract class AuditDatabase : RoomDatabase() {
     companion object {
         private const val NAME = "argos-agent-audit.db"
 
-        fun create(context: Context): AuditDatabase =
-            Room.databaseBuilder(context.applicationContext, AuditDatabase::class.java, NAME).build()
+        /** En almacenamiento protegido: se audita también antes de que Android desbloquee (arranque directo). */
+        fun create(context: Context): AuditDatabase {
+            val path = context.createDeviceProtectedStorageContext().getDatabasePath(NAME).absolutePath
+            return Room.databaseBuilder(context.applicationContext, AuditDatabase::class.java, path).build()
+        }
     }
 }

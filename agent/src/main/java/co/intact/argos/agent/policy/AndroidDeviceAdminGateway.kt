@@ -1,22 +1,29 @@
 package co.intact.argos.agent.policy
 
+import android.Manifest
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.UserManager
 import android.util.Log
+import co.intact.argos.agent.kiosk.KioskHomeActivity
 
 /**
  * Aplica un [DeviceConfig] con DevicePolicyManager. Cada llamada de DPM es idempotente, así que se aplica
  * todo siempre (también tras reiniciar o salir de mantenimiento, §6.4) sin comparar con el estado anterior.
  */
 class AndroidDeviceAdminGateway(
+    private val context: Context,
     private val dpm: DevicePolicyManager,
     private val admin: ComponentName,
 ) : DeviceAdminGateway {
     override fun apply(config: DeviceConfig) {
+        grantOwnPermissions()
+        setHomeEnabled(config.persistentHome)
         dpm.setOrganizationName(admin, config.organizationName)
         dpm.setDeviceOwnerLockScreenInfo(admin, config.lockScreenInfo)
         applyTime(config)
@@ -39,6 +46,32 @@ class AndroidDeviceAdminGateway(
             // Android lo rechaza si hay PIN/contraseña de pantalla; las pistolas no deben tenerla.
             Log.w(TAG, "setKeyguardDisabled(${config.keyguardDisabled}) rechazado por el sistema")
         }
+    }
+
+    /** Cámara para el QR y notificación de mantenimiento, sin diálogos dentro del kiosco. */
+    private fun grantOwnPermissions() {
+        val permissions =
+            buildList {
+                add(Manifest.permission.CAMERA)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        permissions.forEach {
+            dpm.setPermissionGrantState(admin, admin.packageName, it, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
+        }
+    }
+
+    private fun setHomeEnabled(activity: String?) {
+        val state =
+            if (activity != null) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            }
+        context.packageManager.setComponentEnabledSetting(
+            ComponentName(context, KioskHomeActivity::class.java),
+            state,
+            PackageManager.DONT_KILL_APP,
+        )
     }
 
     private fun applyTime(config: DeviceConfig) {

@@ -1,13 +1,13 @@
 # Resumen de estado · argos-agent (Intact)
 
-Actualizado: 4-dic-2026. Fuente de verdad: [docs/SDD_argos-agent.md](docs/SDD_argos-agent.md). Fases en §13.
+Actualizado: 16-dic-2026. Fuente de verdad: [docs/SDD_argos-agent.md](docs/SDD_argos-agent.md). Fases en §13.
 
 ## 1. Dónde vamos
 
 | Fase | Rama | Estado |
 |---|---|---|
 | **F1 · J8 · SCRUM-81** | `feature/f1-scrum-81` → PR #1 contra `main` | ✅ Terminada. CI en verde (compilación, lint, pruebas, Device Owner en emulador API 31 y 33). **Falta: hacer merge del PR #1.** |
-| **F2 · J9 · SCRUM-83 (parte local)** | `feature/f2-scrum-83` (sale de F1) | 🟡 En curso. Primer bloque hecho (protocol + estados + política). Sin PR todavía |
+| **F2 · J9 · SCRUM-83 (parte local)** | `feature/f2-scrum-83` (sale de F1) | 🟡 Código completo y probado en la pistola; falta CI y pendientes de §2. Sin PR todavía |
 | F3–F6 | — | Pendientes |
 
 ### F1 (hecho)
@@ -25,20 +25,22 @@ Actualizado: 4-dic-2026. Fuente de verdad: [docs/SDD_argos-agent.md](docs/SDD_ar
 - SDD actualizado: `deviceTimezone` y `com.vault.argos` en §9.1; pendiente de §15 resuelto.
 - 57 pruebas unitarias en verde, lint sin avisos.
 
-## 2. Qué falta de F2 (siguiente bloque)
+## 2. Qué falta de F2
 
-1. `kiosk/KioskHomeActivity` (HOME persistente: arranca primero, restaura estado, `startLockTask`, abre la app Argos) y **recién ahí** conectar `PolicyEngine` + `AgentStateController` en `ArgosAgentApp`.
-2. `boot/BootReceiver` (`LOCKED_BOOT_COMPLETED` / `BOOT_COMPLETED` → `AgentEvent.Boot`).
-3. `kiosk/LockedActivity` (logo, mensaje, soporte +57 313 4963159, ID, motivo).
-4. `maintenance/MaintenanceService`: notificación fija con cuenta regresiva + "Terminar", alarma exacta al vencer.
-5. `unlock/ChallengeActivity` + `UnlockVerifier`: reto, cámara con ZXing, teclado de código, nonce de un solo uso, 5 intentos → 15 min (crece ×2). `AgentPanelActivity` con 7 toques en el logo.
-6. Identidad temporal: `deviceId = dev-` + 8 caracteres de `ANDROID_ID`.
-7. Llaves de desarrollo: `argos-cli dev init` → `~/.argos-dev/` (Ed25519 + secreto HMAC, **fuera del repo**); el agente debug las lee al compilar. `argos-cli unlock qr` / `unlock code`.
-8. `mock-server`: `POST /admin/v1/devices/{id}/unlock-token` con `:protocol`.
-9. `DebugCommandsReceiver` (solo debug): forzar estado y entregar token "como escaneado" para automatizar.
-10. Activar R8 en release con reglas `keep` (AIDL, BouncyCastle, kotlinx.serialization).
-11. `scripts/verify-f2.sh` + job de CI, y descubrir paquetes del fabricante para `DevPolicy.VENDOR_PACKAGES`.
-12. Abrir PR de F2 contra `main` (después del merge de F1).
+Construido y **probado en la pistola física (API 31) el 16-dic**: `verify-f1.sh` y `verify-f2.sh --reboot` en verde.
+Revisados en pantalla: kiosco con la app Argos demo, panel, 7 toques, reto con vista de cámara, código de 8 dígitos,
+modo técnico con banda y "Terminar", bloqueo, y actualización del agente estando en kiosco.
+
+Falta:
+
+1. **Escanear un QR real** con la cámara (`argos-cli unlock qr`); la lectura del token se probó por adb.
+2. Descubrir los paquetes del fabricante para `DevPolicy.VENDOR_PACKAGES` (lectura RFID dentro del kiosco).
+3. Ver el job de emulador en CI (`verify-f2` nunca ha corrido en emulador).
+4. Probar el APK de release minificado en un equipo (R8 solo se ha compilado).
+5. PR de F2 contra `main`, después del merge del PR #1.
+
+**Por decidir:** el QR tolera solo 2 min de diferencia de reloj. La pistola de pruebas, sin red, estaba 8 min
+atrasada y rechazó un token válido (`NOT_YET_VALID`). En sitio sin internet solo serviría el código de 8 dígitos.
 
 **Criterios de aceptación F2 (§13):** tras reinicio vuelve a KIOSCO; no se sale con botones de sistema; QR válido abre mantenimiento y vence solo; QR reusado o vencido se rechaza; 5 códigos fallidos → espera; todo auditado.
 

@@ -74,7 +74,15 @@ class PolicyEngine(
                     keyguardDisabled = false,
                 )
             AgentMode.KIOSK -> base
-            AgentMode.MAINTENANCE -> base.copy(statusBarDisabled = false, restrictions = maintenance)
+            // Lista de lock task vacía: Android saca del kiosco a las tareas que estuvieran fijadas.
+            AgentMode.MAINTENANCE ->
+                base.copy(
+                    lockTaskPackages = emptyList(),
+                    lockTaskFeatures = emptySet(),
+                    statusBarDisabled = false,
+                    keyguardDisabled = true,
+                    restrictions = maintenance,
+                )
             AgentMode.LOCKED ->
                 base.copy(lockTaskPackages = listOf(agentPackage), lockTaskFeatures = emptySet(), statusBarDisabled = true)
         }

@@ -48,6 +48,7 @@ class PolicyEngineTest {
     fun mantenimientoHabilitaBarraPeroMantieneLoCritico() {
         val config = engine().plan(policy, AgentMode.MAINTENANCE)!!
         assertFalse(config.statusBarDisabled)
+        assertTrue(config.lockTaskPackages.isEmpty())
         assertEquals(
             setOf(UserRestriction.FACTORY_RESET, UserRestriction.ADD_USER, UserRestriction.MODIFY_ACCOUNTS),
             config.restrictions,

@@ -5,6 +5,9 @@ sealed interface AgentEvent {
     /** El agente quedó como Device Owner. */
     data object DeviceOwnerGranted : AgentEvent
 
+    /** Se quitó el Device Owner (solo posible en builds testOnly): se olvida el estado. */
+    data object DeviceOwnerRemoved : AgentEvent
+
     /** Enrolado + política aplicada (en F2: política local de desarrollo). */
     data object ProvisioningCompleted : AgentEvent
 
@@ -67,6 +70,8 @@ class StateMachine(
         return when (event) {
             AgentEvent.DeviceOwnerGranted ->
                 if (mode == AgentMode.UNMANAGED) to(AgentStatus(AgentMode.PROVISIONING)) else reject("ya administrado ($mode)")
+
+            AgentEvent.DeviceOwnerRemoved -> to(AgentStatus(AgentMode.UNMANAGED))
 
             AgentEvent.ProvisioningCompleted ->
                 if (mode == AgentMode.PROVISIONING) to(AgentStatus(AgentMode.KIOSK)) else reject("no está aprovisionando ($mode)")

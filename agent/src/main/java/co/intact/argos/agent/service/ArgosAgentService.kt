@@ -1,11 +1,11 @@
 package co.intact.argos.agent.service
 
 import android.app.Service
-import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.os.Binder
 import android.os.IBinder
 import android.os.RemoteCallbackList
+import android.os.RemoteException
 import co.intact.argos.agent.agentApp
 import co.intact.argos.agent.api.AgentState
 import co.intact.argos.agent.api.ArgosAgentApi
@@ -16,12 +16,15 @@ import co.intact.argos.agent.api.ITokenCallback
 import co.intact.argos.agent.audit.AuditActor
 import co.intact.argos.agent.audit.AuditResult
 import co.intact.argos.agent.audit.AuditType
+import co.intact.argos.agent.kiosk.AgentPanelActivity
 import co.intact.argos.agent.security.CallerCheck
+import co.intact.argos.agent.state.AgentMode
+import co.intact.argos.agent.state.AgentStatus
 
 /**
  * Servicio AIDL para la app Argos (SDD §9.5). Cada método verifica primero al llamador;
  * si no está en trustedCallers lanza SecurityException y deja evento AIDL_CALLER_REJECTED.
- * F1: identidad, token y modos son stubs; se completan en F2–F4.
+ * La identidad definitiva y el token llegan en F3.
  */
 class ArgosAgentService : Service() {
     private val listeners = RemoteCallbackList<IAgentListener>()
@@ -31,6 +34,27 @@ class ArgosAgentService : Service() {
     @Volatile private var unsyncedCount = 0
 
     @Volatile private var lastSyncAt = 0L
+
+    private val statusListener: (AgentStatus) -> Unit = { status ->
+        synchronized(listeners) {
+            val count = listeners.beginBroadcast()
+            repeat(count) { i ->
+                try {
+                    listeners.getBroadcastItem(i).onStateChanged(status.toApi())
+                } catch (_: RemoteException) {
+                    // El cliente murió; RemoteCallbackList lo retira solo.
+                }
+            }
+            listeners.finishBroadcast()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        agentApp.statusListeners.add(statusListener)
+    }
+
+    private fun AgentStatus.toApi() = AgentState(mode = mode.apiValue, policyVersion = 0, leaseExpiresAt = 0)
 
     private val binder =
         object : IArgosAgent.Stub() {
@@ -42,16 +66,13 @@ class ArgosAgentService : Service() {
             override fun getDeviceIdentity(): DeviceIdentity {
                 enforceTrustedCaller("getDeviceIdentity")
                 // F3: deviceId/tenantId salen del enrolamiento.
-                return DeviceIdentity(deviceId = "", tenantId = "", serial = "", enrolled = false)
+                return DeviceIdentity(deviceId = agentApp.deviceId, tenantId = "", serial = "", enrolled = false)
             }
 
             override fun getState(): AgentState {
                 enforceTrustedCaller("getState")
-                // F2: la máquina de estados define el modo; en F1 solo se distingue si ya es Device Owner.
-                val dpm = getSystemService(DevicePolicyManager::class.java)
-                val mode =
-                    if (dpm.isDeviceOwnerApp(packageName)) AgentState.MODE_PROVISIONING else AgentState.MODE_UNMANAGED
-                return AgentState(mode = mode, policyVersion = 0, leaseExpiresAt = 0)
+                agentApp.coordinator.start()
+                return agentApp.coordinator.status.toApi()
             }
 
             override fun getDeviceToken(cb: ITokenCallback?) {
@@ -78,13 +99,26 @@ class ArgosAgentService : Service() {
 
             override fun requestMaintenance() {
                 val caller = enforceTrustedCaller("requestMaintenance")
-                // F2: abre la pantalla de reto (QR firmado / código HMAC).
-                agentApp.auditLog.log(
-                    AuditType.MAINTENANCE_REQUESTED,
-                    AuditActor.LOCAL,
-                    "paquete=$caller",
-                    AuditResult.NOT_IMPLEMENTED,
-                )
+                val identity = Binder.clearCallingIdentity()
+                try {
+                    agentApp.coordinator.start()
+                    val locked = agentApp.coordinator.status.mode == AgentMode.LOCKED
+                    agentApp.auditLog.log(
+                        AuditType.MAINTENANCE_REQUESTED,
+                        AuditActor.LOCAL,
+                        "paquete=$caller",
+                        if (locked) AuditResult.REJECTED else AuditResult.OK,
+                    )
+                    // Abre el panel del agente; el reto se pide con 7 toques en el logo.
+                    if (!locked) {
+                        startActivity(
+                            Intent(this@ArgosAgentService, AgentPanelActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                } finally {
+                    Binder.restoreCallingIdentity(identity)
+                }
             }
 
             override fun registerListener(l: IAgentListener?) {
@@ -101,6 +135,7 @@ class ArgosAgentService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
+        agentApp.statusListeners.remove(statusListener)
         listeners.kill()
         super.onDestroy()
     }
