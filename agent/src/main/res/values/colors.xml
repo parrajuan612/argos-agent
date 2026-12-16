@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Marca Intact (SDD §17): tinta del logo #111124. -->
+    <color name="intact_ink">#FF111124</color>
+    <color name="intact_paper">#FFFFFFFF</color>
+    <color name="intact_muted">#FF5B5B6B</color>
+    <color name="intact_ok">#FF1B7F3B</color>
+    <color name="screen_background">@color/intact_paper</color>
+    <color name="screen_text">@color/intact_ink</color>
+</resources>

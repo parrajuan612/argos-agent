@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="screen_background">@color/intact_ink</color>
+    <color name="screen_text">@color/intact_paper</color>
+    <color name="intact_muted">#FFB0B0C0</color>
+    <color name="intact_ok">#FF5FD98A</color>
+</resources>

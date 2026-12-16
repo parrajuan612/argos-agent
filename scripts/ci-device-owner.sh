@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Paso de CI dentro del emulador: criterios de F1 + pruebas instrumentadas.
+# Guarda toda la salida en $DEVICE_LOG para que el paso siguiente la publique si algo falla.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+log=${DEVICE_LOG:-device-owner.log}
+: > "$log"
+{
+  echo "### verify-f1"
+  scripts/verify-f1.sh --no-build
+  echo "### connectedDebugAndroidTest"
+  ./gradlew --console=plain :agent:connectedDebugAndroidTest
+} 2>&1 | tee -a "$log"

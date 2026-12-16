@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monograma "IN" del logo Intact (tools/logo/svg2vd.py). No editar a mano. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.08117"
+        android:scaleY="0.08117"
+        android:translateX="15.36"
+        android:translateY="20.56">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M170,670L168,644 168,513 168,210 169,154 172,153 184,152 276,153 278,154 279,157 280,215 280,589 279,670 274,671 252,672 183,672Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M362,666L361,626 360,410 360,194 362,154 371,152 416,152 460,152 470,154 566,301 570,308 622,388 665,457 669,461 673,458 674,446 675,155 680,153 702,152 770,152 782,153 783,168 784,270 783,605 782,666 756,667 675,666 650,630 479,362 473,359 471,367 470,385 469,663 467,666 463,667 374,667Z" />
+    </group>
+</vector>
