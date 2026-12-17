@@ -21,6 +21,8 @@ APP=com.vault.argos.demo
 TMP=$(mktemp -d)
 
 adb shell dpm list-owners | grep -q "$AGENT_PKG" || fail "el agente no es Device Owner (corre verify-f1.sh)"
+LEASE_SECONDS=${LEASE_SECONDS:-40} # licencias cortas para ver el vencimiento
+export LEASE_SECONDS
 start_mock
 trap 'rm -rf "$TMP"; stop_mock' EXIT # start_mock fijó el suyo
 adb shell input keyevent KEYCODE_WAKEUP
@@ -39,6 +41,7 @@ publish() { # $1=teléfono de soporte; usa el mock en $2 (por defecto el princip
 {"version":0,
  "kiosk":{"homePackage":"$APP","allowedPackages":["$APP","$AGENT_PKG"]},
  "appConfig":{"$APP":{"siteId":"s_prueba","defaultPowerDbm":26,"demo":true}},
+ "lease":{"enforced":${LEASE_ENFORCED:-false},"days":1},
  "branding":{"supportPhone":"$1","lockScreenInfo":"Equipo de prueba F4"}}
 JSON
   "$CLI" policy publish --server "$SERVER" --tenant "$ENROLL_TENANT" --file "$TMP/policy.json" | tail -1
@@ -115,5 +118,49 @@ pass "la rechazó y lo dejó auditado"
 info=$(agent policyinfo "$APP")
 [[ "$(field "$info" phone)" == "+57_300_1111111" ]] || fail "cambió algo con una política inválida: $info"
 pass "conserva la v1"
+
+echo "4) Licencia vencida bloquea y renovada desbloquea"
+kill "$MOCK_PID" 2>/dev/null || true
+wait "$MOCK_PID" 2>/dev/null || true
+PORT=$PORT_MOCK "$MOCK" >"$TMP/mock3.log" 2>&1 &
+MOCK_PID=$!
+for _ in $(seq 1 60); do
+  curl -fs "$SERVER/health" >/dev/null 2>&1 && break
+  sleep 0.5
+done
+curl -fs "$SERVER/health" >/dev/null || fail "el mock-server no volvió a arrancar"
+adb reverse "tcp:$PORT_MOCK" "tcp:$PORT_MOCK" >/dev/null
+LEASE_ENFORCED=true publish "+57 300 1111111" >/dev/null
+agent heartbeat >/dev/null
+for _ in $(seq 1 60); do
+  [[ "$(policy_of)" == 2 ]] && break
+  sleep 1
+done
+[[ "$(policy_of)" == 2 ]] || fail "no tomó la política con licencia exigida (versión: $(policy_of))"
+sleep 3
+[[ "$(mode_of)" == KIOSK ]] || fail "con licencia vigente debía seguir en kiosco (modo: $(mode_of))"
+pass "con licencia vigente sigue en kiosco"
+kill "$MOCK_PID" 2>/dev/null || true # sin servidor la licencia no se renueva
+wait "$MOCK_PID" 2>/dev/null || true
+for _ in $(seq 1 $((LEASE_SECONDS + 60))); do
+  [[ "$(mode_of)" == LOCKED ]] && break
+  sleep 1
+done
+[[ "$(mode_of)" == LOCKED ]] || fail "la licencia vencida no bloqueó el equipo (modo: $(mode_of))"
+pass "licencia vencida: BLOQUEADO sin intervención"
+PORT=$PORT_MOCK "$MOCK" >"$TMP/mock4.log" 2>&1 &
+MOCK_PID=$!
+for _ in $(seq 1 60); do
+  curl -fs "$SERVER/health" >/dev/null 2>&1 && break
+  sleep 0.5
+done
+adb reverse "tcp:$PORT_MOCK" "tcp:$PORT_MOCK" >/dev/null
+agent heartbeat >/dev/null
+wait_mode KIOSK || fail "al volver el servidor la licencia no desbloqueó (modo: $(mode_of))"
+pass "al renovarse la licencia vuelve al kiosco"
+# Se deja el equipo sin exigir licencia para que no vuelva a bloquearse al terminar.
+publish "+57 300 1111111" >/dev/null
+agent heartbeat >/dev/null
+wait_policy 3 || fail "no tomó la política sin licencia exigida"
 
 echo "F4 OK."

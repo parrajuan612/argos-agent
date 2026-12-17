@@ -20,6 +20,8 @@ class HeartbeatSender(
     private val onPolicyVersion: (Long) -> Unit = {},
     /** Comandos firmados del latido; se ejecutan y se confirman aparte. */
     private val onCommands: (List<String>) -> Unit = {},
+    /** Licencia firmada que renueva el latido (§7). */
+    private val onLicense: (String) -> Unit = {},
 ) {
     /** El periódico y el inmediato pueden coincidir: en serie, para no subir dos veces los mismos eventos. */
     private val sending = Mutex()
@@ -48,6 +50,7 @@ class HeartbeatSender(
         } catch (_: IOException) {
             // El latido ya salió bien; la política se vuelve a pedir en el siguiente.
         }
+        response.license?.let(onLicense)
         if (response.commands.isNotEmpty()) onCommands(response.commands)
         return response
     }

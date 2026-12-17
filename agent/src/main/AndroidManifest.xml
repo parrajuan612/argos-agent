@@ -144,6 +144,10 @@
             android:name=".maintenance.MaintenanceReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".license.LeaseReceiver"
+            android:exported="false" />
+
         <!-- Servicio AIDL para la app Argos (SDD §9.5). Está exportado a propósito: la seguridad
              la da la verificación del certificado del llamador en cada método. -->
         <service

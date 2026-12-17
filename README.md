@@ -48,6 +48,7 @@ $CLI dev init                                  # llave del mock en ~/.argos-dev 
 scripts/verify-f1.sh
 scripts/verify-f2.sh                           # --reboot prueba además el reinicio
 scripts/verify-f3.sh
+scripts/verify-f4.sh                           # política firmada, comandos remotos y licencia
 ```
 
 Los scripts levantan y detienen su propio mock-server. Para enrolar a mano (mock corriendo, sin Wi-Fi):

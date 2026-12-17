@@ -9,7 +9,7 @@ Actualizado: 16-dic-2026. Fuente de verdad: [docs/SDD_argos-agent.md](docs/SDD_a
 | **F1** · SCRUM-81 | Proyecto, CI, Device Owner, AIDL, auditoría | ✅ En `main` (PR #1) |
 | **F2** · SCRUM-83 (local) | Kiosco, modo técnico, bloqueo, QR y código | ✅ En `main` (PR #2). Faltan pruebas físicas (§2) |
 | **F3** · SCRUM-203 | Enrolamiento, identidad, token, heartbeat | 🟡 Probada en la pistola; [PR #3](https://github.com/parrajuan612/argos-agent/pull/3) abierto (su CI y el merge se ven ahí) |
-| **F4** · SCRUM-83 (remota) + SCRUM-86 | Comandos, licencia, política firmada, Wi-Fi | ⬜ Siguiente |
+| **F4** · SCRUM-83 (remota) + SCRUM-86 | Comandos, licencia, política firmada, Wi-Fi | 🟨 En curso (PR #4; falta Wi-Fi) |
 | **F5** · SCRUM-218 | Actualización e instalación silenciosas | ⬜ |
 | **F6** | Prueba en N78 real, aprovisionamiento por QR, checklist | ⬜ Necesita la N78 |
 
@@ -49,12 +49,16 @@ Van 2 fases en `main` y una en revisión, de 6.
 - Lectura RFID dentro del kiosco: descubrir los paquetes del fabricante para `DevPolicy.VENDOR_PACKAGES`.
 - APK de release minificado en un equipo (R8 solo se ha compilado).
 
-### F4 (siguiente)
-- Comandos remotos en la respuesta del heartbeat, firmados, con `ack`: `LOCK`/`UNLOCK`, `START`/`END_MAINTENANCE`, `SYNC_POLICY`, `REBOOT`, `RESET_APP_DATA`, `WIPE`, `COLLECT_DIAGNOSTICS`.
-- Licencia firmada de 7 días (§7) y aviso 48 h antes.
-- Política firmada del servidor en lugar de `DevPolicy`, con `trustedCallers`, `appConfig` y Wi-Fi.
-- Aceptación: `LOCK`/`UNLOCK` desde la CLI en ≤ 1 latido; licencia vencida bloquea; política con firma inválida se rechaza y se conserva la anterior; `RESET_APP_DATA` se niega con datos sin sincronizar.
-- Cuidado: `WIPE` borra el equipo; **no probarlo en la única pistola** sin decidirlo antes.
+### F4 (en curso, PR #4)
+Hecho y verificado en la pistola (`scripts/verify-f4.sh`):
+- Documentos firmados (política, licencia, comandos) con el tipo dentro de lo firmado.
+- Política firmada: se rechaza la de firma inválida, otro cliente o versión vieja y se conserva la anterior; aplica marca, configuración administrada y `trustedCallers`.
+- Comandos remotos con `ack`: `LOCK`/`UNLOCK`, `START`/`END_MAINTENANCE`, `SYNC_POLICY`, `REBOOT`, `RESET_APP_DATA`, `WIPE`, `COLLECT_DIAGNOSTICS`; idempotentes por id. `WIPE` solo está probado en unitarias.
+- Licencia (§7): vencida bloquea (solo con `lease.enforced`, apagado por defecto hasta tener la cláusula legal, SCRUM-234), renovada desbloquea, aviso 48 h antes (`onLeaseWarning`) y la hora nunca retrocede.
+
+Falta:
+- Wi-Fi desde la política (contraseñas cifradas con la llave del equipo; sin confirmar) y exigir hora automática en la política de producción.
+- `CHECK_UPDATE` responde "no_implementado" hasta F5.
 
 ### F5 y F6
 - F5: manifiesto firmado, instalación silenciosa, autoactualización, canal canary.

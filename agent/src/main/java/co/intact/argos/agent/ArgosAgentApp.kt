@@ -29,7 +29,12 @@ import co.intact.argos.agent.audit.AuditType
 import co.intact.argos.agent.commands.AndroidCommandActions
 import co.intact.argos.agent.commands.CommandRunner
 import co.intact.argos.agent.commands.PrefsSeenCommands
+import co.intact.argos.agent.audit.AuditResult
 import co.intact.argos.agent.kiosk.KioskHomeActivity
+import co.intact.argos.agent.license.LeaseAlarm
+import co.intact.argos.agent.license.LeaseGuard
+import co.intact.argos.agent.license.LicenseManager
+import co.intact.argos.agent.license.PrefsLicenseStore
 import co.intact.argos.agent.policy.AndroidDeviceAdminGateway
 import co.intact.argos.agent.policy.DevPolicy
 import co.intact.argos.agent.policy.PolicyEngine
@@ -141,7 +146,43 @@ class ArgosAgentApp :
     val appReport = AppReport()
 
     val heartbeat: HeartbeatSender by lazy {
-        HeartbeatSender(identity, database.auditDao(), ::api, ::telemetry, policySync::sync, ::runCommands)
+        HeartbeatSender(identity, database.auditDao(), ::api, ::telemetry, policySync::sync, ::runCommands, ::renewLicense)
+    }
+
+    val licenses: LicenseManager by lazy {
+        LicenseManager(
+            store = PrefsLicenseStore(this),
+            serverKeys = ::serverKeys,
+            deviceId = { identity.identity?.deviceId },
+            tenantId = { identity.identity?.tenantId },
+            clock = { identity.serverNow() },
+        )
+    }
+
+    /** Quienes quieren enterarse de que la licencia está por vencer (el servicio AIDL). */
+    val leaseListeners = CopyOnWriteArraySet<(Long) -> Unit>()
+
+    val leaseGuard: LeaseGuard by lazy {
+        LeaseGuard(
+            licenses = licenses,
+            enforced = { policy().lease.enforced },
+            status = { coordinator.status },
+            dispatch = { event -> coordinator.dispatch(event, AuditActor.SYSTEM) },
+            onWarning = { expiresAt -> leaseListeners.forEach { it(expiresAt) } },
+            scheduleCheck = { delay -> LeaseAlarm.schedule(this, delay) },
+            audit = { type, detail, result -> auditLog.log(type, AuditActor.SYSTEM, detail, result) },
+        )
+    }
+
+    private fun renewLicense(signed: String) {
+        when (val outcome = licenses.accept(signed)) {
+            is LicenseManager.Outcome.Accepted -> leaseGuard.check()
+            // "no_renueva" es lo normal si el servidor reenvía la misma; el resto sí se deja a la vista.
+            is LicenseManager.Outcome.Rejected ->
+                if (outcome.reason != "no_renueva") {
+                    auditLog.log(AuditType.LEASE, AuditActor.REMOTE, "licencia descartada: ${outcome.reason}", AuditResult.REJECTED)
+                }
+        }
     }
 
     private val commandRunner: CommandRunner by lazy {
@@ -174,6 +215,8 @@ class ArgosAgentApp :
         }
     }
 
+    // Solo se informa el espacio libre; no se va a reservar.
+    @SuppressLint("UsableSpace")
     private fun diagnostics() =
         "modo=${coordinator.status.mode} agente=${BuildConfig.VERSION_NAME} politica=${policy().version} " +
             "bateria=${DeviceTelemetry.batteryPct(this)} libre=${filesDir.usableSpace} sinSincronizar=${appReport.unsyncedCount}"
@@ -273,6 +316,7 @@ class ArgosAgentApp :
         super.onCreate()
         appScope.launch { auditLog.prune() }
         coordinator.start()
+        leaseGuard.check()
         resumeNetworkWork()
     }
 
