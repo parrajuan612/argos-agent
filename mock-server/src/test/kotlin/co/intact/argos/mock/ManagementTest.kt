@@ -14,7 +14,10 @@ import co.intact.argos.protocol.HeartbeatResponse
 import co.intact.argos.protocol.License
 import co.intact.argos.protocol.Policy
 import co.intact.argos.protocol.PolicyResponse
+import co.intact.argos.protocol.SecretEnvelope
 import co.intact.argos.protocol.SignedDocument
+import co.intact.argos.protocol.WifiSecrets
+import co.intact.argos.protocol.WifiSecretsResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -27,6 +30,9 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.KSerializer
+import java.security.KeyPairGenerator
+import java.util.Base64
+import javax.crypto.Cipher
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -89,6 +95,57 @@ class ManagementTest {
             val license = open(SignedDocument.LICENSE, License.serializer(), assertNotNull(beat().license))
             assertEquals("dev-1a2b3c4d", license.deviceId)
             assertEquals(NOW + 60_000, license.expiresAt)
+        }
+
+    @Test
+    fun laContrasenaWifiSoloLaDescifraElEquipoYSoloSiLaPideLaPolitica() =
+        server {
+            val rsa = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+            val encryptionKey = Base64.getEncoder().encodeToString(rsa.public.encoded)
+            store.putDevice(Device("dev-1a2b3c4d", "t_demo", "pub", encryptionKey, "secreto"))
+            val policy =
+                Policy(
+                    0,
+                    kiosk = Policy.Kiosk("app", listOf("app")),
+                    wifi = listOf(Policy.Wifi("Bodega", "WPA2", "ref1")),
+                )
+            assertEquals(
+                HttpStatusCode.OK,
+                put("/admin/v1/tenants/t_demo/policy") {
+                    setBody(ApiJson.encodeToString(Policy.serializer(), policy))
+                }.status,
+            )
+            put("/admin/v1/tenants/t_demo/wifi-secrets/ref1") { setBody("""{"password":"clave-secreta"}""") }
+            put("/admin/v1/tenants/t_demo/wifi-secrets/sin-uso") { setBody("""{"password":"otra"}""") }
+
+            val response = get("/agent/v1/wifi-secrets") { header(HttpHeaders.Authorization, bearer()) }
+            val document =
+                open(
+                    SignedDocument.WIFI,
+                    WifiSecrets.serializer(),
+                    ApiJson.decodeFromString(WifiSecretsResponse.serializer(), response.bodyAsText()).secrets,
+                )
+            assertEquals("dev-1a2b3c4d", document.deviceId)
+            assertEquals(setOf("ref1"), document.secrets.keys)
+            val cipher = Cipher.getInstance(SecretEnvelope.TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, rsa.private, SecretEnvelope.oaepSpec())
+            assertEquals(
+                "clave-secreta",
+                String(cipher.doFinal(Base64.getDecoder().decode(document.secrets.getValue("ref1")))),
+            )
+        }
+
+    @Test
+    fun laPoliticaConRedWifiSinReferenciaSeRechaza() =
+        server {
+            val policy =
+                Policy(0, kiosk = Policy.Kiosk("app", listOf("app")), wifi = listOf(Policy.Wifi("Bodega", "WPA2", "")))
+            assertEquals(
+                HttpStatusCode.BadRequest,
+                put("/admin/v1/tenants/t_demo/policy") {
+                    setBody(ApiJson.encodeToString(Policy.serializer(), policy))
+                }.status,
+            )
         }
 
     @Test

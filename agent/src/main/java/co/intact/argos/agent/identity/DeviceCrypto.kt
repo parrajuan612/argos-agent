@@ -36,6 +36,9 @@ interface DeviceCrypto {
 
     /** HMAC-SHA256 con el secreto de desbloqueo, o null si no se ha importado. */
     fun unlockMac(): ((ByteArray) -> ByteArray)?
+
+    /** Descifra un sobre ([co.intact.argos.protocol.SecretEnvelope]) hecho con la llave pública de este equipo. */
+    fun decrypt(encrypted: String): ByteArray
 }
 
 /** Llaves en Android Keystore: no se pueden exportar; StrongBox y atestación si el hardware los tiene. */
@@ -101,10 +104,14 @@ class AndroidDeviceCrypto : DeviceCrypto {
             Base64.getEncoder().encodeToString(sign())
         }
 
-    override fun importUnlockSecret(encrypted: String) {
+    override fun decrypt(encrypted: String): ByteArray {
         val cipher = Cipher.getInstance(SecretEnvelope.TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, keyStore.getKey(ENCRYPTION, null), SecretEnvelope.oaepSpec())
-        val secret = cipher.doFinal(Base64.getDecoder().decode(encrypted))
+        return cipher.doFinal(Base64.getDecoder().decode(encrypted))
+    }
+
+    override fun importUnlockSecret(encrypted: String) {
+        val secret = decrypt(encrypted)
         try {
             keyStore.setEntry(
                 UNLOCK,

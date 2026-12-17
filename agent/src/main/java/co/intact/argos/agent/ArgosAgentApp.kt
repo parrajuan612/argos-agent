@@ -31,6 +31,10 @@ import co.intact.argos.agent.commands.CommandRunner
 import co.intact.argos.agent.commands.PrefsSeenCommands
 import co.intact.argos.agent.audit.AuditResult
 import co.intact.argos.agent.kiosk.KioskHomeActivity
+import co.intact.argos.agent.wifi.AndroidWifiConfigurator
+import co.intact.argos.agent.wifi.PrefsWifiStore
+import co.intact.argos.agent.wifi.WifiSync
+import android.net.wifi.WifiManager
 import co.intact.argos.agent.license.LeaseAlarm
 import co.intact.argos.agent.license.LeaseGuard
 import co.intact.argos.agent.license.LicenseManager
@@ -108,6 +112,26 @@ class ArgosAgentApp :
         )
     }
 
+    private val wifiSync: WifiSync by lazy {
+        WifiSync(
+            store = PrefsWifiStore(this),
+            policy = ::policy,
+            api = { identity.identity?.apiUrl?.let(::api) },
+            token = { identity.token().value },
+            serverKeys = ::serverKeys,
+            deviceId = { identity.identity?.deviceId },
+            tenantId = { identity.identity?.tenantId },
+            decrypt = deviceCrypto::decrypt,
+            configurator = AndroidWifiConfigurator(this, getSystemService(WifiManager::class.java)),
+            audit = { detail, result -> auditLog.log(AuditType.POLICY_APPLIED, AuditActor.SYSTEM, detail, result) },
+        )
+    }
+
+    private fun syncPolicyAndWifi(serverVersion: Long) {
+        policySync.sync(serverVersion)
+        wifiSync.sync()
+    }
+
     private val endpoints by lazy {
         ApiEndpointPolicy(
             BuildConfig.API_PINS.split(',').map(String::trim).filter(String::isNotEmpty),
@@ -146,7 +170,7 @@ class ArgosAgentApp :
     val appReport = AppReport()
 
     val heartbeat: HeartbeatSender by lazy {
-        HeartbeatSender(identity, database.auditDao(), ::api, ::telemetry, policySync::sync, ::runCommands, ::renewLicense)
+        HeartbeatSender(identity, database.auditDao(), ::api, ::telemetry, ::syncPolicyAndWifi, ::runCommands, ::renewLicense)
     }
 
     val licenses: LicenseManager by lazy {

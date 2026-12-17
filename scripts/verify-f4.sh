@@ -41,6 +41,7 @@ publish() { # $1=teléfono de soporte; usa el mock en $2 (por defecto el princip
 {"version":0,
  "kiosk":{"homePackage":"$APP","allowedPackages":["$APP","$AGENT_PKG"]},
  "appConfig":{"$APP":{"siteId":"s_prueba","defaultPowerDbm":26,"demo":true}},
+ "wifi":${WIFI_JSON:-[]},
  "lease":{"enforced":${LEASE_ENFORCED:-false},"days":1},
  "branding":{"supportPhone":"$1","lockScreenInfo":"Equipo de prueba F4"}}
 JSON
@@ -88,7 +89,21 @@ pass "mantenimiento remoto abre y cierra"
 adb logcat -d -s ArgosAudit:I | grep -q "COMMAND_EXECUTED.* LOCK DONE" || fail "no quedó auditado el comando"
 pass "comandos auditados"
 
-echo "3) Una política con firma inválida se rechaza y se conserva la anterior"
+echo "3) Wi-Fi: la contraseña viaja cifrada para este equipo"
+"$CLI" wifi set-secret --server "$SERVER" --tenant "$ENROLL_TENANT" --ref wifi-prueba --password "clave-de-prueba-f4" >/dev/null
+WIFI_JSON='[{"ssid":"Red F4 Prueba","security":"WPA2","passwordRef":"wifi-prueba"}]' publish "+57 300 1111111" >/dev/null
+agent heartbeat >/dev/null
+wait_policy 2 || fail "no tomó la política con Wi-Fi (versión: $(policy_of))"
+for _ in $(seq 1 30); do
+  adb shell dumpsys wifi | grep -q "Red F4 Prueba" && break
+  sleep 1
+done
+adb shell dumpsys wifi | grep -q "Red F4 Prueba" || fail "no quedó guardada la red"
+pass "la red quedó guardada con su contraseña descifrada en el equipo"
+adb logcat -d | grep -q "clave-de-prueba-f4" && fail "la contraseña apareció en el log"
+pass "la contraseña no aparece en el log"
+
+echo "4) Una política con firma inválida se rechaza y se conserva la anterior"
 # Un segundo mock con OTRA llave de servidor, el mismo equipo y la misma política v1.
 kill "$MOCK_PID" 2>/dev/null || true
 wait "$MOCK_PID" 2>/dev/null || true
@@ -114,12 +129,12 @@ done
 adb logcat -d -s ArgosAudit:I | grep "POLICY_REJECTED" | grep -q "firma_invalida" ||
   fail "no quedó auditado el rechazo: $(adb logcat -d -s ArgosAudit:I | tail -3)"
 pass "la rechazó y lo dejó auditado"
-[[ "$(policy_of)" == 1 ]] || fail "debía conservar la política v1: $(agent status)"
+[[ "$(policy_of)" == 2 ]] || fail "debía conservar la política v2: $(agent status)"
 info=$(agent policyinfo "$APP")
 [[ "$(field "$info" phone)" == "+57_300_1111111" ]] || fail "cambió algo con una política inválida: $info"
-pass "conserva la v1"
+pass "conserva la v2"
 
-echo "4) Licencia vencida bloquea y renovada desbloquea"
+echo "5) Licencia vencida bloquea y renovada desbloquea"
 kill "$MOCK_PID" 2>/dev/null || true
 wait "$MOCK_PID" 2>/dev/null || true
 PORT=$PORT_MOCK "$MOCK" >"$TMP/mock3.log" 2>&1 &
@@ -133,10 +148,10 @@ adb reverse "tcp:$PORT_MOCK" "tcp:$PORT_MOCK" >/dev/null
 LEASE_ENFORCED=true publish "+57 300 1111111" >/dev/null
 agent heartbeat >/dev/null
 for _ in $(seq 1 60); do
-  [[ "$(policy_of)" == 2 ]] && break
+  [[ "$(policy_of)" == 3 ]] && break
   sleep 1
 done
-[[ "$(policy_of)" == 2 ]] || fail "no tomó la política con licencia exigida (versión: $(policy_of))"
+[[ "$(policy_of)" == 3 ]] || fail "no tomó la política con licencia exigida (versión: $(policy_of))"
 sleep 3
 [[ "$(mode_of)" == KIOSK ]] || fail "con licencia vigente debía seguir en kiosco (modo: $(mode_of))"
 pass "con licencia vigente sigue en kiosco"
@@ -161,6 +176,6 @@ pass "al renovarse la licencia vuelve al kiosco"
 # Se deja el equipo sin exigir licencia para que no vuelva a bloquearse al terminar.
 publish "+57 300 1111111" >/dev/null
 agent heartbeat >/dev/null
-wait_policy 3 || fail "no tomó la política sin licencia exigida"
+wait_policy 4 || fail "no tomó la política sin licencia exigida"
 
 echo "F4 OK."

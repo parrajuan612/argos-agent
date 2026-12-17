@@ -1,9 +1,12 @@
 package co.intact.argos.cli
 
+import co.intact.argos.protocol.ApiJson
 import co.intact.argos.protocol.CommandRequest
 import co.intact.argos.protocol.CommandResponse
 import co.intact.argos.protocol.CommandType
 import co.intact.argos.protocol.PublishPolicyResponse
+import co.intact.argos.protocol.PutWifiSecretRequest
+import co.intact.argos.protocol.PutWifiSecretResponse
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.subcommands
@@ -19,6 +22,8 @@ import io.ktor.http.HttpMethod
 fun command(): CliktCommand = Group("command", "Comandos remotos (§9.2).").subcommands(CommandSend())
 
 fun policyGroup(): CliktCommand = Group("policy", "Política administrada (§9.1).").subcommands(PolicyPublish())
+
+fun wifiGroup(): CliktCommand = Group("wifi", "Contraseñas Wi-Fi de la política.").subcommands(WifiSetSecret())
 
 private class CommandSend : CliktCommand(name = "send") {
     private val server by serverOption()
@@ -61,5 +66,29 @@ private class PolicyPublish : CliktCommand(name = "publish") {
                 PublishPolicyResponse.serializer(),
             )
         echo("Política publicada: versión ${response.version}")
+    }
+}
+
+private class WifiSetSecret : CliktCommand(name = "set-secret") {
+    private val server by serverOption()
+    private val tenant by option("--tenant", help = "Cliente").required()
+    private val ref by option("--ref", help = "passwordRef de la política").required()
+    private val password by option(
+        "--password",
+        help = "Contraseña (solo desarrollo: queda en el historial)",
+    ).required()
+
+    override fun help(context: Context) = "Guarda la contraseña de una red; cada equipo la recibe cifrada para él."
+
+    override fun run() {
+        val response =
+            adminSend(
+                HttpMethod.Put,
+                server,
+                "/admin/v1/tenants/$tenant/wifi-secrets/$ref",
+                ApiJson.encodeToString(PutWifiSecretRequest.serializer(), PutWifiSecretRequest(password)),
+                PutWifiSecretResponse.serializer(),
+            )
+        echo("Guardada: ${response.ref}")
     }
 }

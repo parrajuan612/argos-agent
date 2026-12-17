@@ -56,6 +56,8 @@ private data class Snapshot(
     val commands: Map<String, QueuedCommand> = emptyMap(),
     /** Última política de cada cliente. */
     val policies: Map<String, PublishedPolicy> = emptyMap(),
+    /** Contraseñas Wi-Fi por cliente y referencia (en claro: es un mock; el real las guarda en el Vault). */
+    val wifiSecrets: Map<String, Map<String, String>> = emptyMap(),
 )
 
 /** Estado del mock: en memoria y, si hay [file], guardado en disco (§10). */
@@ -110,6 +112,16 @@ class MockStore(
         tenantId: String,
         policy: PublishedPolicy,
     ) = save(data.copy(policies = data.policies + (tenantId to policy)))
+
+    @Synchronized
+    fun wifiSecrets(tenantId: String): Map<String, String> = data.wifiSecrets[tenantId].orEmpty()
+
+    @Synchronized
+    fun putWifiSecret(
+        tenantId: String,
+        ref: String,
+        password: String,
+    ) = save(data.copy(wifiSecrets = data.wifiSecrets + (tenantId to (wifiSecrets(tenantId) + (ref to password)))))
 
     @Synchronized
     fun putNonce(

@@ -77,3 +77,14 @@ Rechaza (400) un `homePackage` fuera de `allowedPackages`, mantenimiento fuera d
 15 min o licencia de menos de un día.
 
 En el mock, `LEASE_SECONDS=120` acorta la licencia para probar el bloqueo sin esperar días.
+
+## Contraseñas Wi-Fi
+
+La política (igual para todo el cliente) lleva `wifi: [{ssid, security: OPEN|WPA2, passwordRef}]` y nunca la contraseña.
+El equipo la pide aparte con `GET /agent/v1/wifi-secrets` (token del equipo) y recibe `{secrets}`: un documento firmado
+(`typ: argos-wifi`) con `{deviceId, tenantId, secrets: {passwordRef → contraseña cifrada}}`. Cada contraseña va cifrada
+con la llave pública del equipo (RSA-OAEP, como el secreto de desbloqueo) y solo se incluyen las que la política pide.
+El agente descarta el documento si la firma, el equipo o el cliente no coinciden, y reintenta en el siguiente latido
+si falla algo.
+
+Admin (mock): `PUT /admin/v1/tenants/{id}/wifi-secrets/{ref}` con `{password}`; CLI: `argos-cli wifi set-secret`.

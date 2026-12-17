@@ -12,7 +12,12 @@ import co.intact.argos.protocol.License
 import co.intact.argos.protocol.Policy
 import co.intact.argos.protocol.PolicyResponse
 import co.intact.argos.protocol.PublishPolicyResponse
+import co.intact.argos.protocol.PutWifiSecretRequest
+import co.intact.argos.protocol.PutWifiSecretResponse
+import co.intact.argos.protocol.SecretEnvelope
 import co.intact.argos.protocol.SignedDocument
+import co.intact.argos.protocol.WifiSecrets
+import co.intact.argos.protocol.WifiSecretsResponse
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.routing.RoutingContext
 
@@ -20,6 +25,7 @@ private const val COMMAND_MILLIS = 24 * 60 * 60 * 1000L
 private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
 private const val MAX_MAINTENANCE_MINUTES = 30
 private const val MIN_HEARTBEAT_MINUTES = 15
+private val WIFI_SECURITY = setOf("OPEN", "WPA2")
 
 /** Comandos, política y licencia (F4). */
 internal class Management(
@@ -105,6 +111,38 @@ internal class Management(
         reply(PolicyResponse.serializer(), PolicyResponse(published.signed))
     }
 
+    /** Las contraseñas que pide la política del cliente, cada una cifrada para este equipo y todo firmado. */
+    suspend fun wifiSecrets(
+        context: RoutingContext,
+        device: Device,
+    ) = with(context) {
+        val refs =
+            store
+                .policy(device.tenantId)
+                ?.policy
+                ?.wifi
+                .orEmpty()
+                .map { it.passwordRef }
+                .toSet()
+        val sealed =
+            store
+                .wifiSecrets(device.tenantId)
+                .filterKeys { it in refs }
+                .mapValues { SecretEnvelope.seal(device.encryptionKey, it.value.toByteArray(Charsets.UTF_8)) }
+        val document = WifiSecrets(device.deviceId, device.tenantId, sealed)
+        val signed = SignedDocument.issue(keys.privateKey, SignedDocument.WIFI, WifiSecrets.serializer(), document)
+        reply(WifiSecretsResponse.serializer(), WifiSecretsResponse(signed))
+    }
+
+    suspend fun putWifiSecret(context: RoutingContext) =
+        with(context) {
+            val request = body(PutWifiSecretRequest.serializer()) ?: return
+            val ref = call.parameters["ref"].orEmpty()
+            if (request.password.isEmpty() || ref.isBlank()) return fail(HttpStatusCode.BadRequest, "secreto_vacio")
+            store.putWifiSecret(call.parameters["id"].orEmpty(), ref, request.password)
+            reply(PutWifiSecretResponse.serializer(), PutWifiSecretResponse(ref))
+        }
+
     /** El servidor pone la versión y el cliente; lo demás viene de quien publica. */
     suspend fun publish(context: RoutingContext) =
         with(context) {
@@ -126,6 +164,9 @@ internal class Management(
             policy.maintenance.maxMinutes !in 1..MAX_MAINTENANCE_MINUTES -> "mantenimiento_fuera_de_rango"
             policy.heartbeat.intervalMinutes < MIN_HEARTBEAT_MINUTES -> "latido_muy_frecuente"
             policy.lease.days < 1 -> "licencia_sin_dias"
+            policy.wifi.any { it.ssid.isBlank() } -> "wifi_sin_ssid"
+            policy.wifi.any { it.security !in WIFI_SECURITY } -> "wifi_seguridad_desconocida"
+            policy.wifi.any { it.security != "OPEN" && it.passwordRef.isBlank() } -> "wifi_sin_referencia"
             else -> null
         }
 }

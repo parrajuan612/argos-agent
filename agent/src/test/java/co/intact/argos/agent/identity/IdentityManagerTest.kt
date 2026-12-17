@@ -8,6 +8,7 @@ import co.intact.argos.agent.net.ApiException
 import co.intact.argos.agent.net.HeartbeatSender
 import co.intact.argos.protocol.ChallengeRequest
 import co.intact.argos.protocol.CommandAck
+import co.intact.argos.protocol.WifiSecretsResponse
 import co.intact.argos.protocol.ChallengeResponse
 import co.intact.argos.protocol.Ed25519
 import co.intact.argos.protocol.EnrollRequest
@@ -68,6 +69,8 @@ class IdentityManagerTest {
             }
 
             override fun unlockMac(): ((ByteArray) -> ByteArray)? = null
+
+            override fun decrypt(encrypted: String) = encrypted.toByteArray()
         }
 
     private val api =
@@ -94,6 +97,8 @@ class IdentityManagerTest {
             }
 
             override fun policy(token: String): PolicyResponse = PolicyResponse("firmada")
+
+            override fun wifiSecrets(token: String) = WifiSecretsResponse("firmado")
 
             override fun ack(
                 token: String,

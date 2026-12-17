@@ -75,6 +75,7 @@ fun Application.module(
         post("/agent/v1/auth/challenge") { server.challenge(this) }
         post("/agent/v1/auth/token") { server.token(this) }
         post("/agent/v1/heartbeat") { server.heartbeat(this) }
+        get("/agent/v1/wifi-secrets") { server.authenticated(this) { management.wifiSecrets(this, it) } }
         get("/agent/v1/policy") { server.authenticated(this) { management.policy(this, it) } }
         post("/agent/v1/commands/{id}/ack") { server.authenticated(this) { management.ack(this, it) } }
         get("/agent/v1/releases") { notImplemented("F5") }
@@ -84,6 +85,7 @@ fun Application.module(
         post("/admin/v1/devices/{id}/commands") { management.enqueue(this) }
         post("/admin/v1/devices/{id}/unlock-token") { server.unlockToken(this) }
         put("/admin/v1/tenants/{id}/policy") { management.publish(this) }
+        put("/admin/v1/tenants/{id}/wifi-secrets/{ref}") { management.putWifiSecret(this) }
     }
 }
 

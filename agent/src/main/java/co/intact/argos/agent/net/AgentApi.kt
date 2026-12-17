@@ -11,6 +11,7 @@ import co.intact.argos.protocol.HeartbeatResponse
 import co.intact.argos.protocol.PolicyResponse
 import co.intact.argos.protocol.TokenRequest
 import co.intact.argos.protocol.TokenResponse
+import co.intact.argos.protocol.WifiSecretsResponse
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import okhttp3.CertificatePinner
@@ -36,6 +37,8 @@ interface AgentApi {
     ): HeartbeatResponse
 
     fun policy(token: String): PolicyResponse
+
+    fun wifiSecrets(token: String): WifiSecretsResponse
 
     fun ack(
         token: String,
@@ -97,6 +100,8 @@ class HttpAgentApi(
     ) = post("heartbeat", request, HeartbeatRequest.serializer(), HeartbeatResponse.serializer(), token)
 
     override fun policy(token: String) = get("policy", PolicyResponse.serializer(), token)
+
+    override fun wifiSecrets(token: String) = get("wifi-secrets", WifiSecretsResponse.serializer(), token)
 
     override fun ack(
         token: String,

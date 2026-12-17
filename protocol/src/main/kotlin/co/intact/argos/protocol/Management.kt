@@ -91,3 +91,31 @@ data class PublishPolicyResponse(
 data class EventsRequest(
     val events: List<AuditRecord>,
 )
+
+/**
+ * Contraseñas Wi-Fi de un equipo. La política es igual para todo el cliente y no puede llevar secretos; estas van
+ * aparte, cada una cifrada con la llave pública del equipo ([SecretEnvelope]), y el conjunto firmado.
+ */
+@Serializable
+data class WifiSecrets(
+    val deviceId: String,
+    val tenantId: String,
+    /** `passwordRef` de la política → contraseña cifrada (base64). */
+    val secrets: Map<String, String>,
+)
+
+@Serializable
+data class WifiSecretsResponse(
+    /** [SignedDocument] de tipo [SignedDocument.WIFI]. */
+    val secrets: String,
+)
+
+@Serializable
+data class PutWifiSecretRequest(
+    val password: String,
+)
+
+@Serializable
+data class PutWifiSecretResponse(
+    val ref: String,
+)
