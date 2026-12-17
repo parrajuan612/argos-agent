@@ -7,12 +7,14 @@ import co.intact.argos.agent.net.ApiEndpointPolicy
 import co.intact.argos.agent.net.ApiException
 import co.intact.argos.agent.net.HeartbeatSender
 import co.intact.argos.protocol.ChallengeRequest
+import co.intact.argos.protocol.CommandAck
 import co.intact.argos.protocol.ChallengeResponse
 import co.intact.argos.protocol.Ed25519
 import co.intact.argos.protocol.EnrollRequest
 import co.intact.argos.protocol.EnrollResponse
 import co.intact.argos.protocol.HeartbeatRequest
 import co.intact.argos.protocol.HeartbeatResponse
+import co.intact.argos.protocol.PolicyResponse
 import co.intact.argos.protocol.TokenRequest
 import co.intact.argos.protocol.TokenResponse
 import kotlinx.coroutines.joinAll
@@ -90,6 +92,14 @@ class IdentityManagerTest {
                 beats += request
                 return HeartbeatResponse(now + serverAhead)
             }
+
+            override fun policy(token: String): PolicyResponse = PolicyResponse("firmada")
+
+            override fun ack(
+                token: String,
+                commandId: String,
+                ack: CommandAck,
+            ) = ack
         }
 
     private val manager =

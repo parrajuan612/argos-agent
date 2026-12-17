@@ -8,8 +8,19 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import android.os.UserManager
 import android.util.Log
+import androidx.core.content.edit
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
 import co.intact.argos.agent.kiosk.KioskHomeActivity
 
 /**
@@ -30,6 +41,7 @@ class AndroidDeviceAdminGateway(
         applyTime(config)
         applyRestrictions(config.restrictions)
         config.uninstallBlocked.forEach { pkg -> dpm.setUninstallBlocked(admin, pkg, true) }
+        applyAppRestrictions(config.appRestrictions)
 
         dpm.setLockTaskPackages(admin, config.lockTaskPackages.toTypedArray())
         dpm.setLockTaskFeatures(admin, config.lockTaskFeatures.fold(0) { flags, f -> flags or f.flag() })
@@ -90,6 +102,15 @@ class AndroidDeviceAdminGateway(
         }
     }
 
+    /** La app Argos las lee con RestrictionsManager. Los paquetes que dejan de estar en la política quedan sin configuración. */
+    private fun applyAppRestrictions(wanted: Map<String, JsonObject>) {
+        val prefs = context.createDeviceProtectedStorageContext().getSharedPreferences("agent_app_config", Context.MODE_PRIVATE)
+        val before = prefs.getStringSet(MANAGED, emptySet()).orEmpty()
+        for (pkg in before - wanted.keys) dpm.setApplicationRestrictions(admin, pkg, Bundle())
+        for ((pkg, values) in wanted) dpm.setApplicationRestrictions(admin, pkg, values.toBundle())
+        prefs.edit { putStringSet(MANAGED, wanted.keys) }
+    }
+
     private fun applyRestrictions(wanted: Set<UserRestriction>) {
         for (restriction in UserRestriction.entries) {
             for (key in restriction.keys()) {
@@ -122,5 +143,23 @@ class AndroidDeviceAdminGateway(
 
     private companion object {
         const val TAG = "ArgosPolicy"
+        const val MANAGED = "managed_packages"
     }
 }
+
+/** Tipos que admite una configuración administrada: texto, booleano, entero, decimal y lista de textos. */
+internal fun JsonObject.toBundle(): Bundle =
+    Bundle().also { bundle ->
+        for ((key, value) in this) {
+            when {
+                value is JsonPrimitive && value.isString -> bundle.putString(key, value.content)
+                value is JsonPrimitive && value.booleanOrNull != null -> bundle.putBoolean(key, value.boolean)
+                value is JsonPrimitive && value.longOrNull != null ->
+                    value.long.let { if (it in Int.MIN_VALUE..Int.MAX_VALUE) bundle.putInt(key, it.toInt()) else bundle.putLong(key, it) }
+                value is JsonPrimitive && value.doubleOrNull != null -> bundle.putDouble(key, value.double)
+                value is JsonArray && value.all { it is JsonPrimitive && it.isString } ->
+                    bundle.putStringArray(key, value.map { (it as JsonPrimitive).content }.toTypedArray())
+                else -> Log.w("ArgosPolicy", "Valor no admitido en appConfig: $key")
+            }
+        }
+    }

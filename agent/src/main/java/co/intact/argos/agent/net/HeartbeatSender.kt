@@ -6,6 +6,7 @@ import co.intact.argos.agent.identity.NotEnrolledException
 import co.intact.argos.protocol.AuditRecord
 import co.intact.argos.protocol.HeartbeatRequest
 import co.intact.argos.protocol.HeartbeatResponse
+import java.io.IOException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -15,6 +16,10 @@ class HeartbeatSender(
     private val audit: AuditDao,
     private val api: (apiUrl: String) -> AgentApi,
     private val telemetry: () -> HeartbeatRequest,
+    /** Qué hacer con la versión de política que informa el servidor. */
+    private val onPolicyVersion: (Long) -> Unit = {},
+    /** Comandos firmados del latido; se ejecutan y se confirman aparte. */
+    private val onCommands: (List<String>) -> Unit = {},
 ) {
     /** El periódico y el inmediato pueden coincidir: en serie, para no subir dos veces los mismos eventos. */
     private val sending = Mutex()
@@ -38,6 +43,12 @@ class HeartbeatSender(
             }
         identity.noteServerTime(response.serverTime, sentAt)
         if (pending.isNotEmpty()) audit.markUploaded(pending.map { it.id })
+        try {
+            onPolicyVersion(response.policyVersion)
+        } catch (_: IOException) {
+            // El latido ya salió bien; la política se vuelve a pedir en el siguiente.
+        }
+        if (response.commands.isNotEmpty()) onCommands(response.commands)
         return response
     }
 

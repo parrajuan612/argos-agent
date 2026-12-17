@@ -67,6 +67,14 @@ class AgentCoordinator(
         return transition
     }
 
+    /** Llegó una política nueva: se aplica al estado actual sin cambiar de estado. */
+    @Synchronized
+    fun policyChanged() {
+        if (!isDeviceOwner()) return
+        applyPolicy(status)
+        effects.sync(status)
+    }
+
     private fun applyPolicy(status: AgentStatus) {
         try {
             val current = policy()

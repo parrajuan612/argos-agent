@@ -38,7 +38,7 @@ stop_mock() {
 
 enroll_agent() { # enrola (de nuevo) contra el mock; deja ENROLLED_ID
   local token out
-  token=$("$CLI" enroll-token create --server "$SERVER" --tenant t_demo | tail -1)
+  token=$("$CLI" enroll-token create --server "$SERVER" --tenant "${ENROLL_TENANT:-t_demo}" | tail -1)
   agent enroll "$SERVER|$token" >/dev/null
   for _ in $(seq 1 60); do
     out=$(agent status)

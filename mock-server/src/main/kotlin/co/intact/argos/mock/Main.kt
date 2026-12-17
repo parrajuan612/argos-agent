@@ -46,14 +46,17 @@ import java.util.Base64
 private const val TICKET_MILLIS = 24 * 60 * 60 * 1000L
 private const val NONCE_MILLIS = 2 * 60 * 1000L
 private const val SECRET_BYTES = 32
-private const val MAX_STORED_EVENTS = 500
+internal const val MAX_STORED_EVENTS = 500
 
 fun main() {
     val port = System.getenv("PORT")?.toIntOrNull() ?: 8080
     val keys = DevKeys.load() ?: error("Faltan las llaves: corre `argos-cli dev init`.")
     val store = MockStore(File(DevKeys.defaultDir(), "mock-store.json"))
+    // Para probar el bloqueo por licencia sin esperar días.
+    val leaseMillis = System.getenv("LEASE_SECONDS")?.toLongOrNull()?.times(1000)
     // Solo en la máquina local: las rutas de administración no piden autenticación.
-    embeddedServer(Netty, port = port, host = "127.0.0.1", module = { module(keys, store) }).start(wait = true)
+    embeddedServer(Netty, port = port, host = "127.0.0.1") { module(keys, store, leaseMillis = leaseMillis) }
+        .start(wait = true)
 }
 
 /** Rutas del contrato §10; las que faltan dicen en qué fase llegan. */
@@ -61,8 +64,10 @@ fun Application.module(
     keys: DevKeys,
     store: MockStore = MockStore(),
     clock: () -> Long = System::currentTimeMillis,
+    leaseMillis: Long? = null,
 ) {
-    val server = MockServer(keys, store, clock)
+    val management = Management(keys, store, clock, leaseMillis)
+    val server = MockServer(keys, store, clock, management)
     routing {
         get("/health") { call.respondText("""{"status":"ok"}""", ContentType.Application.Json) }
 
@@ -70,15 +75,15 @@ fun Application.module(
         post("/agent/v1/auth/challenge") { server.challenge(this) }
         post("/agent/v1/auth/token") { server.token(this) }
         post("/agent/v1/heartbeat") { server.heartbeat(this) }
-        get("/agent/v1/policy") { notImplemented("F4") }
-        post("/agent/v1/commands/{id}/ack") { notImplemented("F4") }
+        get("/agent/v1/policy") { server.authenticated(this) { management.policy(this, it) } }
+        post("/agent/v1/commands/{id}/ack") { server.authenticated(this) { management.ack(this, it) } }
         get("/agent/v1/releases") { notImplemented("F5") }
-        post("/agent/v1/events") { notImplemented("F4") }
+        post("/agent/v1/events") { server.authenticated(this) { management.events(this, it) } }
 
         post("/admin/v1/enrollment-tokens") { server.enrollmentToken(this) }
-        post("/admin/v1/devices/{id}/commands") { notImplemented("F4") }
+        post("/admin/v1/devices/{id}/commands") { management.enqueue(this) }
         post("/admin/v1/devices/{id}/unlock-token") { server.unlockToken(this) }
-        put("/admin/v1/tenants/{id}/policy") { notImplemented("F4") }
+        put("/admin/v1/tenants/{id}/policy") { management.publish(this) }
     }
 }
 
@@ -86,7 +91,24 @@ private class MockServer(
     private val keys: DevKeys,
     private val store: MockStore,
     private val clock: () -> Long,
+    private val management: Management,
 ) {
+    /** Ejecuta [handle] solo con un token de dispositivo válido. */
+    suspend fun authenticated(
+        context: RoutingContext,
+        handle: suspend (Device) -> Unit,
+    ) = with(context) {
+        val bearer =
+            call.request
+                .header(HttpHeaders.Authorization)
+                .orEmpty()
+                .removePrefix("Bearer ")
+        val device =
+            DeviceJwt.verify(keys.publicKey, bearer, clock() / 1000)?.let { store.device(it.sub) }
+                ?: return fail(HttpStatusCode.Unauthorized, "token_invalido")
+        handle(device)
+    }
+
     suspend fun enrollmentToken(context: RoutingContext) =
         with(context) {
             val request = body(EnrollmentTokenRequest.serializer()) ?: return
@@ -165,24 +187,18 @@ private class MockServer(
         }
 
     suspend fun heartbeat(context: RoutingContext) =
-        with(context) {
-            val bearer =
-                call.request
-                    .header(HttpHeaders.Authorization)
-                    .orEmpty()
-                    .removePrefix("Bearer ")
-            val device =
-                DeviceJwt.verify(keys.publicKey, bearer, clock() / 1000)?.let { store.device(it.sub) }
-                    ?: return fail(HttpStatusCode.Unauthorized, "token_invalido")
-            val request = body(HeartbeatRequest.serializer()) ?: return
-            store.putDevice(
-                device.copy(
-                    lastHeartbeat = clock(),
-                    lastState = request.state,
-                    events = (device.events + request.events).takeLast(MAX_STORED_EVENTS),
-                ),
-            )
-            reply(HeartbeatResponse.serializer(), HeartbeatResponse(serverTime = clock()))
+        authenticated(context) { device ->
+            with(context) {
+                val request = body(HeartbeatRequest.serializer()) ?: return@authenticated
+                store.putDevice(
+                    device.copy(
+                        lastHeartbeat = clock(),
+                        lastState = request.state,
+                        events = (device.events + request.events).takeLast(MAX_STORED_EVENTS),
+                    ),
+                )
+                reply(HeartbeatResponse.serializer(), management.heartbeatResponse(device))
+            }
         }
 
     suspend fun unlockToken(context: RoutingContext) =
@@ -237,7 +253,7 @@ private class MockServer(
 }
 
 /** Cuerpo de la petición, o null tras responder 400. */
-private suspend fun <T> RoutingContext.body(serializer: KSerializer<T>): T? =
+internal suspend fun <T> RoutingContext.body(serializer: KSerializer<T>): T? =
     try {
         ApiJson.decodeFromString(serializer, call.receiveText())
     } catch (_: SerializationException) {
@@ -245,14 +261,14 @@ private suspend fun <T> RoutingContext.body(serializer: KSerializer<T>): T? =
         null
     }
 
-private suspend fun <T> RoutingContext.reply(
+internal suspend fun <T> RoutingContext.reply(
     serializer: KSerializer<T>,
     value: T,
 ) {
     call.respondText(ApiJson.encodeToString(serializer, value), ContentType.Application.Json)
 }
 
-private suspend fun RoutingContext.fail(
+internal suspend fun RoutingContext.fail(
     status: HttpStatusCode,
     code: String,
 ) {

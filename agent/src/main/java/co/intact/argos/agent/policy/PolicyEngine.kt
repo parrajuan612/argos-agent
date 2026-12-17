@@ -61,6 +61,7 @@ class PolicyEngine(
                 uninstallBlocked = listOf(agentPackage, policy.kiosk.homePackage).distinct(),
                 organizationName = policy.branding.orgName,
                 lockScreenInfo = policy.branding.lockScreenInfo,
+                appRestrictions = policy.appConfig,
             )
         return when (mode) {
             AgentMode.UNMANAGED -> null

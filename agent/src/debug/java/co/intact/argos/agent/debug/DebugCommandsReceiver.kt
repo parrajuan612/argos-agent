@@ -1,10 +1,12 @@
 package co.intact.argos.agent.debug
 
+import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.work.WorkManager
+import co.intact.argos.agent.AgentAdminReceiver
 import co.intact.argos.agent.agentApp
 import co.intact.argos.agent.identity.PendingEnrollment
 import co.intact.argos.agent.net.AgentWork
@@ -34,6 +36,8 @@ class DebugCommandsReceiver : BroadcastReceiver() {
                 // value = "http://localhost:8080|<token>". Vuelve a enrolar aunque ya lo estuviera.
                 "enroll" -> {
                     app.identity.reset()
+                    app.policies.reset()
+                    app.coordinator.policyChanged() // la local vuelve a regir también en el equipo
                     PrefsUnlockStore(context).save(UnlockState())
                     app.requestEnrollment(PendingEnrollment(value.substringAfter('|'), value.substringBefore('|')))
                     "pedido"
@@ -50,6 +54,14 @@ class DebugCommandsReceiver : BroadcastReceiver() {
                             ?.repeatIntervalMillis
                             ?.div(60_000)
                 "heartbeat" -> "pedido".also { app.heartbeatNow() }
+                // value = paquete. Lo que la política dejó aplicado en el equipo (sin espacios, para leerlo en scripts).
+                "policyinfo" -> {
+                    val dpm = context.getSystemService(DevicePolicyManager::class.java)
+                    val restrictions = dpm.getApplicationRestrictions(AgentAdminReceiver.component(context), value)
+                    "phone=${app.policy().branding.supportPhone.replace(' ', '_')} " +
+                        "lockInfo=${dpm.deviceOwnerLockScreenInfo.toString().replace(' ', '_')} " +
+                        "app=" + restrictions.keySet().sorted().joinToString(",") { "$it:${restrictions.get(it)}" }
+                }
                 "lock" -> app.coordinator.dispatch(AgentEvent.Lock(LockReason.ADMIN, value)).rejection
                 "unlock" -> app.coordinator.dispatch(AgentEvent.Unlock).rejection
                 "end" -> app.coordinator.dispatch(AgentEvent.EndMaintenance(EndCause.USER)).rejection
@@ -58,7 +70,7 @@ class DebugCommandsReceiver : BroadcastReceiver() {
                 else -> null
             }
         val result =
-            "mode=${app.coordinator.status.mode} device=${app.deviceId} enrolled=${app.identity.enrolled} " +
+            "mode=${app.coordinator.status.mode} device=${app.deviceId} enrolled=${app.identity.enrolled} policy=${app.policies.version} " +
                 "challenge=${app.unlockVerifier.challengeText()} result=${extra.orEmpty()}"
         Log.i("ArgosDebug", result)
         resultData = result

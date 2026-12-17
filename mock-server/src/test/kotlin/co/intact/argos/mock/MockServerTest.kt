@@ -114,7 +114,7 @@ class MockServerTest {
     fun lasRutasDeFasesPosterioresRespondenNoImplementado() =
         testApplication {
             application { module(keys, store) }
-            assertEquals(HttpStatusCode.NotImplemented, client.get("/agent/v1/policy").status)
+            assertEquals(HttpStatusCode.NotImplemented, client.get("/agent/v1/releases").status)
         }
 
     private suspend fun HttpClient.ticket(): String {
