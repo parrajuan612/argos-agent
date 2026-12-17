@@ -34,6 +34,16 @@ class Ping : CliktCommand() {
         }
 }
 
-fun cli() = ArgosCli().subcommands(Ping(), dev(), enrollToken(), unlock(), command(), policyGroup(), wifiGroup())
+fun cli() =
+    ArgosCli().subcommands(
+        Ping(),
+        dev(),
+        enrollToken(),
+        unlock(),
+        command(),
+        policyGroup(),
+        wifiGroup(),
+        releaseGroup(),
+    )
 
 fun main(args: Array<String>) = cli().main(args)

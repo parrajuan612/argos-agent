@@ -5,6 +5,7 @@ import co.intact.argos.protocol.AuditRecord
 import co.intact.argos.protocol.CommandAck
 import co.intact.argos.protocol.CommandType
 import co.intact.argos.protocol.Policy
+import co.intact.argos.protocol.ReleaseManifest
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.security.SecureRandom
@@ -50,6 +51,12 @@ data class PublishedPolicy(
 )
 
 @Serializable
+data class PublishedRelease(
+    val manifest: ReleaseManifest,
+    val signed: String,
+)
+
+@Serializable
 private data class Snapshot(
     val tickets: Map<String, EnrollmentTicket> = emptyMap(),
     val devices: Map<String, Device> = emptyMap(),
@@ -58,6 +65,8 @@ private data class Snapshot(
     val policies: Map<String, PublishedPolicy> = emptyMap(),
     /** Contraseñas Wi-Fi por cliente y referencia (en claro: es un mock; el real las guarda en el Vault). */
     val wifiSecrets: Map<String, Map<String, String>> = emptyMap(),
+    /** Versión vigente de cada paquete en cada canal: canal → paquete → manifiesto firmado. */
+    val releases: Map<String, Map<String, PublishedRelease>> = emptyMap(),
 )
 
 /** Estado del mock: en memoria y, si hay [file], guardado en disco (§10). */
@@ -68,6 +77,8 @@ class MockStore(
         file?.takeIf { it.isFile }?.let { ApiJson.decodeFromString(Snapshot.serializer(), it.readText()) }
             ?: Snapshot()
     private val nonces = mutableMapOf<String, Pair<String, Long>>()
+    private val apks = mutableMapOf<String, ByteArray>()
+    private val apkDir = file?.parentFile?.let { File(it, "apks") }
     private val random = SecureRandom()
 
     fun randomText(bytes: Int = 24): String =
@@ -122,6 +133,39 @@ class MockStore(
         ref: String,
         password: String,
     ) = save(data.copy(wifiSecrets = data.wifiSecrets + (tenantId to (wifiSecrets(tenantId) + (ref to password)))))
+
+    @Synchronized
+    fun releases(channel: String): List<PublishedRelease> =
+        data.releases[channel]
+            .orEmpty()
+            .values
+            .toList()
+
+    @Synchronized
+    fun release(
+        channel: String,
+        packageName: String,
+    ): PublishedRelease? = data.releases[channel]?.get(packageName)
+
+    /** Guarda el APK (en disco si el almacén lo está) y deja el manifiesto como vigente del paquete. */
+    @Synchronized
+    fun putRelease(
+        release: PublishedRelease,
+        apk: ByteArray,
+    ) {
+        apks[release.manifest.sha256] = apk
+        apkDir?.let {
+            it.mkdirs()
+            File(it, release.manifest.sha256 + ".apk").writeBytes(apk)
+        }
+        val channel = release.manifest.channel
+        val current = data.releases[channel].orEmpty()
+        save(data.copy(releases = data.releases + (channel to (current + (release.manifest.packageName to release)))))
+    }
+
+    @Synchronized
+    fun apk(sha256: String): ByteArray? =
+        apks[sha256] ?: apkDir?.let { File(it, "$sha256.apk") }?.takeIf { it.isFile }?.readBytes()
 
     @Synchronized
     fun putNonce(

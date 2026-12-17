@@ -24,7 +24,7 @@ adb shell dpm list-owners | grep -q "$AGENT_PKG" || fail "el agente no es Device
 LEASE_SECONDS=${LEASE_SECONDS:-40} # licencias cortas para ver el vencimiento
 export LEASE_SECONDS
 start_mock
-trap 'rm -rf "$TMP"; stop_mock' EXIT # start_mock fijó el suyo
+trap 'agent policyreset >/dev/null 2>&1 || true; rm -rf "$TMP"; stop_mock' EXIT # start_mock fijó el suyo
 adb shell input keyevent KEYCODE_WAKEUP
 enroll_agent
 

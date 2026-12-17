@@ -52,7 +52,8 @@ android {
         applicationId = "co.intact.argos.testclient"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
+        // Las pruebas de actualización construyen una versión mayor: -PtestclientVersionCode=2
+        versionCode = (providers.gradleProperty("testclientVersionCode").orNull ?: "1").toInt()
         versionName = "1.0"
     }
 

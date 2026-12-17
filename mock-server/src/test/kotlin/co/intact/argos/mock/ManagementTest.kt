@@ -14,6 +14,8 @@ import co.intact.argos.protocol.HeartbeatResponse
 import co.intact.argos.protocol.License
 import co.intact.argos.protocol.Policy
 import co.intact.argos.protocol.PolicyResponse
+import co.intact.argos.protocol.ReleaseManifest
+import co.intact.argos.protocol.ReleasesResponse
 import co.intact.argos.protocol.SecretEnvelope
 import co.intact.argos.protocol.SignedDocument
 import co.intact.argos.protocol.WifiSecrets
@@ -26,11 +28,13 @@ import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.readRawBytes
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.KSerializer
 import java.security.KeyPairGenerator
+import java.security.MessageDigest
 import java.util.Base64
 import javax.crypto.Cipher
 import kotlin.test.Test
@@ -132,6 +136,65 @@ class ManagementTest {
             assertEquals(
                 "clave-secreta",
                 String(cipher.doFinal(Base64.getDecoder().decode(document.secrets.getValue("ref1")))),
+            )
+        }
+
+    @Test
+    fun publicaUnaVersionFirmadaYSirveElApkPorSuHash() =
+        server {
+            val apk = "contenido-del-apk".toByteArray()
+            val cert = "AB".repeat(32)
+            val published =
+                put(
+                    "/admin/v1/releases/canary?package=com.app&versionCode=7&versionName=1.7&certSha256=$cert&rollout=50",
+                ) {
+                    setBody(apk)
+                }
+            assertEquals(HttpStatusCode.OK, published.status)
+            val response = get("/agent/v1/releases?channel=canary") { header(HttpHeaders.Authorization, bearer()) }
+            val manifest =
+                open(
+                    SignedDocument.RELEASE,
+                    ReleaseManifest.serializer(),
+                    ApiJson.decodeFromString(ReleasesResponse.serializer(), response.bodyAsText()).releases.single(),
+                )
+            assertEquals(7, manifest.versionCode)
+            assertEquals(50, manifest.rollout)
+            assertEquals(cert, manifest.signingCertSha256)
+            val expected = MessageDigest.getInstance("SHA-256").digest(apk).joinToString("") { "%02x".format(it) }
+            assertEquals(expected, manifest.sha256)
+            val download = get(manifest.url) { header(HttpHeaders.Authorization, bearer()) }
+            assertEquals(apk.toList(), download.readRawBytes().toList())
+            // Otro canal no lo ve.
+            val stable = get("/agent/v1/releases?channel=stable") { header(HttpHeaders.Authorization, bearer()) }
+            assertTrue(ApiJson.decodeFromString(ReleasesResponse.serializer(), stable.bodyAsText()).releases.isEmpty())
+        }
+
+    @Test
+    fun rechazaUnaVersionMalDefinida() =
+        server {
+            val cert = "AB".repeat(32)
+            assertEquals(
+                HttpStatusCode.BadRequest,
+                put(
+                    "/admin/v1/releases/stable?package=com.app&versionCode=1&certSha256=zz",
+                ) {
+                    setBody("x")
+                }.status,
+            )
+            assertEquals(
+                HttpStatusCode.BadRequest,
+                put("/admin/v1/releases/stable?package=com.app&certSha256=$cert") {
+                    setBody("x")
+                }.status,
+            )
+            assertEquals(
+                HttpStatusCode.BadRequest,
+                put(
+                    "/admin/v1/releases/stable?package=com.app&versionCode=1&certSha256=$cert&rollout=101",
+                ) {
+                    setBody("x")
+                }.status,
             )
         }
 

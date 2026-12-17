@@ -61,8 +61,13 @@ Hecho y verificado en la pistola (`scripts/verify-f4.sh`):
 Falta:
 - `CHECK_UPDATE` responde "no_implementado" hasta F5.
 
-### F5 y F6
-- F5: manifiesto firmado, instalación silenciosa, autoactualización, canal canary.
+### F5 (en curso, PR aparte)
+Hecho y verificado en la pistola (`scripts/verify-f5.sh`): manifiesto firmado, instalación silenciosa con `PackageInstaller`, rechazo de APK con certificado distinto (el hash, el paquete y la versión se prueban en unitarias), no instala con `setBusy=true`, despliegue escalonado, canal canary y `CHECK_UPDATE`.
+- La **autoactualización del agente** solo se prueba en emulador (CI): el agente debug es `testOnly` y `PackageInstaller` no lo instala; la prueba construye uno no `testOnly`, que en una pistola real quitaría la vía de rescate con `dpm`.
+- Falta: confirmar la autoactualización en CI y probar un APK de release real.
+
+### F6
+- F5 va arriba.
 - F6: N78 real, aprovisionamiento por QR (§12) y checklist de entrega.
 
 ### Fuera del código
