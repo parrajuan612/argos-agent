@@ -42,7 +42,7 @@ class PolicyEngineTest {
 
     @Test
     fun laConfiguracionDeLaAppLlegaEnTodosLosEstados() {
-        val appConfig = mapOf("com.vault.argos" to buildJsonObject { put("siteId", "s_castellana") })
+        val appConfig = mapOf("com.vault.argos" to buildJsonObject { put("defaultPowerDbm", 26) })
         val config = policy.copy(appConfig = appConfig)
         for (mode in listOf(AgentMode.PROVISIONING, AgentMode.KIOSK, AgentMode.MAINTENANCE, AgentMode.LOCKED)) {
             assertEquals(appConfig, engine().plan(config, mode)!!.appRestrictions)

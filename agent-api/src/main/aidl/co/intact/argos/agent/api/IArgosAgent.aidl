@@ -21,4 +21,11 @@ interface IArgosAgent {
     void requestMaintenance();
     void registerListener(IAgentListener l);
     void unregisterListener(IAgentListener l);
+
+    // Contrato v2 (SCRUM-233).
+    /**
+     * Cambia el token que el servidor rechazó (401) por uno nuevo. Si otro llamador ya lo renovó,
+     * entrega el vigente sin pedir otro.
+     */
+    void refreshToken(String rejectedToken, ITokenCallback cb);
 }

@@ -75,8 +75,8 @@ run_client() { # $1=paquete → imprime la línea RESULT del cliente
 echo "3) Llamador con firma permitida"
 adb install -r -t "$TRUSTED_APK" >/dev/null
 out=$(run_client "$TRUSTED_PKG")
-[[ "$out" == *"RESULT=OK apiVersion=1"* ]] || fail "esperaba apiVersion=1, obtuve: $out"
-pass "getApiVersion() = 1"
+[[ "$out" == *"RESULT=OK apiVersion=2"* ]] || fail "esperaba apiVersion=2, obtuve: $out"
+pass "getApiVersion() = 2"
 
 echo "4) Llamador con firma NO permitida"
 adb install -r -t "$UNTRUSTED_APK" >/dev/null

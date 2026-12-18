@@ -132,6 +132,13 @@ class IdentityManager(
         return DeviceToken(response.token, response.expiresAt).also { cached = it }
     }
 
+    /** Cambia un token que el servidor rechazó; si ya hay otro más nuevo en caché, lo entrega sin pedir uno más. */
+    @Synchronized
+    fun refresh(rejected: String): DeviceToken {
+        if (cached?.value == rejected) cached = null
+        return token()
+    }
+
     @Synchronized
     fun forgetToken() {
         cached = null

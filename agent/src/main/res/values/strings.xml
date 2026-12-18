@@ -21,6 +21,7 @@
     <string name="maintenance_end">Terminar</string>
     <string name="tool_settings">Ajustes</string>
     <string name="tool_wifi">Wi-Fi</string>
+    <string name="maintenance_busy_warning">La app está en medio de una tarea. Si entras a mantenimiento puedes interrumpirla.</string>
     <string name="panel_info">ID del equipo: %1$s\nAgente %2$s\nSoporte Intact: %3$s</string>
     <string name="panel_sync">Buscar instrucciones</string>
     <string name="panel_close">Cerrar</string>

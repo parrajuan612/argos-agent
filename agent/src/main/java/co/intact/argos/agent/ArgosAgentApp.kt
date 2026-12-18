@@ -145,6 +145,9 @@ class ArgosAgentApp :
         identity.identity?.let { AgentWork.checkUpdates(this, isLocal(it.apiUrl), explicit = true) }
     }
 
+    /** versionCode del agente instalado, para el contrato con la app Argos. */
+    val versionCode: Long by lazy { packageManager.getPackageInfo(packageName, 0).longVersionCode }
+
     val updates: UpdateManager by lazy {
         fun installed(packageName: String) =
             try {
