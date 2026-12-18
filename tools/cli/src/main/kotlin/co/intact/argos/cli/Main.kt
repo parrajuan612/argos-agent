@@ -39,6 +39,7 @@ fun cli() =
         Ping(),
         dev(),
         enrollToken(),
+        provisioningQr(),
         unlock(),
         command(),
         policyGroup(),

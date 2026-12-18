@@ -18,6 +18,7 @@ import com.github.ajalt.clikt.parameters.types.int
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
@@ -121,8 +122,13 @@ private const val QR_SIZE = 600
 internal fun writeQr(
     text: String,
     out: File,
+    size: Int = QR_SIZE,
+    /** Menos redundancia = módulos más grandes, más fácil de escanear con un texto largo. */
+    lowRedundancy: Boolean = false,
 ) {
-    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, QR_SIZE, QR_SIZE, mapOf(EncodeHintType.MARGIN to 4))
+    val hints = mutableMapOf<EncodeHintType, Any>(EncodeHintType.MARGIN to 4)
+    if (lowRedundancy) hints[EncodeHintType.ERROR_CORRECTION] = ErrorCorrectionLevel.L
+    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints)
     val image = BufferedImage(matrix.width, matrix.height, BufferedImage.TYPE_BYTE_BINARY)
     for (x in 0 until matrix.width) {
         for (y in 0 until matrix.height) {
