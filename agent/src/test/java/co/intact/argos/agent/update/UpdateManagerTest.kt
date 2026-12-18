@@ -34,6 +34,8 @@ class UpdateManagerTest {
     private var downloads = 0
     private val installs = mutableListOf<File>()
     private val audit = mutableListOf<String>()
+    private val pending = mutableListOf<Pair<String, Long>>()
+    private var current: UpdateManager? = null
     private val store =
         object : UpdateStore {
             val failures = mutableMapOf<String, Pair<Int, Long>>()
@@ -73,6 +75,9 @@ class UpdateManagerTest {
     )
 
     private fun manager() =
+        current ?: newManager().also { current = it }
+
+    private fun newManager() =
         UpdateManager(
             store = store,
             serverKeys = { listOf(server.publicKey) },
@@ -95,6 +100,7 @@ class UpdateManagerTest {
             },
             workDir = { tmp.newFolder() },
             audit = { detail, _ -> audit += detail },
+            onPending = { pkg, code -> pending += pkg to code },
         )
 
     private fun check(explicit: Boolean = false) = manager().check(explicit)
@@ -210,6 +216,34 @@ class UpdateManagerTest {
         check()
         assertEquals(UpdateManager.Outcome.Skipped("demasiados_intentos"), check())
         assertEquals(3, installs.size)
+    }
+
+    @Test
+    fun avisaUnaSolaVezQueHayUnaVersionEsperando() {
+        documents = listOf(manifest())
+        conditions = conditions.copy(busy = true)
+        check()
+        check()
+        assertEquals(listOf("com.app" to 2L), pending)
+        assertTrue(audit.single().startsWith("actualización pendiente com.app 2"))
+    }
+
+    @Test
+    fun noAvisaDeLoQueNuncaSeInstalaniDeLoQueSeInstala() {
+        documents = listOf(manifest(rollout = 0), manifest(pkg = "otra.app"), manifest(code = 1))
+        check()
+        assertTrue(pending.isEmpty())
+        documents = listOf(manifest())
+        assertEquals(UpdateManager.Outcome.Installed("com.app", 2), check())
+        assertTrue(pending.isEmpty())
+    }
+
+    @Test
+    fun avisaTambienPorLaVentanaYLaBateria() {
+        documents = listOf(manifest())
+        clock = ZonedDateTime.of(2026, 12, 18, 14, 0, 0, 0, ZoneId.of("America/Bogota")).toInstant().toEpochMilli()
+        check()
+        assertEquals(1, pending.size)
     }
 
     @Test

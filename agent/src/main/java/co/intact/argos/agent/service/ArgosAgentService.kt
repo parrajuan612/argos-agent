@@ -61,10 +61,25 @@ class ArgosAgentService : Service() {
         }
     }
 
+    private val updatePendingListener: (String, Long) -> Unit = { packageName, versionCode ->
+        synchronized(listeners) {
+            val count = listeners.beginBroadcast()
+            repeat(count) { i ->
+                try {
+                    listeners.getBroadcastItem(i).onUpdatePending(packageName, versionCode)
+                } catch (_: RemoteException) {
+                    // El cliente murió; RemoteCallbackList lo retira solo.
+                }
+            }
+            listeners.finishBroadcast()
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         agentApp.statusListeners.add(statusListener)
         agentApp.leaseListeners.add(leaseListener)
+        agentApp.updatePendingListeners.add(updatePendingListener)
     }
 
     private fun AgentStatus.toApi() =
@@ -156,6 +171,7 @@ class ArgosAgentService : Service() {
     override fun onDestroy() {
         agentApp.statusListeners.remove(statusListener)
         agentApp.leaseListeners.remove(leaseListener)
+        agentApp.updatePendingListeners.remove(updatePendingListener)
         listeners.kill()
         super.onDestroy()
     }

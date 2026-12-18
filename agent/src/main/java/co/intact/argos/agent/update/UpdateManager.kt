@@ -102,7 +102,11 @@ class UpdateManager(
     private val installer: ApkInstaller,
     private val workDir: () -> File,
     private val audit: (detail: String, result: String) -> Unit,
+    /** Hay una versión lista que ahora no se puede instalar (se avisa una vez por versión). */
+    private val onPending: (packageName: String, versionCode: Long) -> Unit = { _, _ -> },
 ) {
+    private val announced = mutableSetOf<String>()
+
     sealed interface Outcome {
         data object NothingToDo : Outcome
 
@@ -132,10 +136,19 @@ class UpdateManager(
         for (manifest in manifests) {
             when (val verdict = evaluate(manifest, updates, explicit)) {
                 null -> return install(manifest)
-                else -> if (verdict != NOT_NEWER) skipped = verdict
+                else -> {
+                    if (verdict in WAITING) announce(manifest)
+                    if (verdict != NOT_NEWER) skipped = verdict
+                }
             }
         }
         return skipped?.let { Outcome.Skipped(it) } ?: Outcome.NothingToDo
+    }
+
+    private fun announce(manifest: ReleaseManifest) {
+        if (!announced.add(key(manifest))) return
+        audit("actualización pendiente ${manifest.packageName} ${manifest.versionCode}", AuditResult.OK)
+        onPending(manifest.packageName, manifest.versionCode)
     }
 
     /** null = hay que instalarla; si no, por qué no. */
@@ -184,6 +197,7 @@ class UpdateManager(
             val problem = installer.install(file)
             store.installing = null
             return if (problem == null) {
+                announced.remove(key)
                 store.clear(key)
                 audit("instalado ${manifest.packageName} ${manifest.versionCode}", AuditResult.OK)
                 file.delete()
@@ -272,6 +286,9 @@ class UpdateManager(
     companion object {
         const val MAX_ATTEMPTS = 3
         private const val NOT_NEWER = "no_es_mas_nueva"
+
+        /** Motivos que se resuelven solos con el tiempo: la versión queda esperando. */
+        private val WAITING = setOf("fuera_de_ventana", "app_ocupada", "red_medida", "sin_cargador", "bateria_baja")
         private const val BASE_BACKOFF_MILLIS = 60_000L
         private const val PERCENT = 100
         private const val BYTE = 0xFF
