@@ -146,6 +146,42 @@ agente (ya está en la política).
   responde en la pistola).
 - **Decisión pendiente (Juan):** cuál de (a)–(c) vale para producción. Mi recomendación: (c) + (b); (a) abre una puerta más.
 
+#### A10b · Ajustes básicos sin código de técnico (propuesta, 18-dic)
+Pregunta de Juan: si un cliente cambia de red o quiere usar SIM, no puede necesitar un QR ni un técnico con código; pero
+tampoco se deja la pistola abierta. Se separa en **tres niveles**:
+
+| Nivel | Quién | Qué puede | Cómo |
+|---|---|---|---|
+| 1. Remoto | la empresa desde el servidor | red Wi-Fi nueva, APN de la SIM, brillo/volumen/tiempo de pantalla por defecto | política firmada (Wi-Fi ya existe en F4; APN con `addOverrideApn`, solo Device Owner) |
+| 2. Ajustes básicos | cualquier operario, **sin código** | cambiar de Wi-Fi, ver el estado de la SIM/datos, brillo, volumen, ver batería | pantalla propia del agente, abierta desde la app Argos (un engranaje que llama a `openBasicSettings()`) y de forma automática cuando no hay red |
+| 3. Mantenimiento | técnico con código | todo lo demás (Ajustes completos, otras apps) | reto y código como hoy |
+
+La política decide qué trae el nivel 2 (`basicSettings: {wifi, mobileData, brightness, volume}`), de modo que un cliente
+estricto puede dejarlo vacío. El nivel 1 no sirve por sí solo: si la red cambió, la pistola queda sin conexión y no recibe la
+política; por eso el nivel 2 es necesario.
+
+**Qué se verificó en la N78 (adb, 18-dic):**
+- Existen `Settings.Panel` de Internet (`android.settings.panel.action.INTERNET_CONNECTIVITY`, Wi-Fi y datos móviles en un
+  solo panel), de volumen, ajustes de pantalla y de red móvil. Son pantallas de `com.android.settings`.
+- Hay ranura de SIM (`gsm.sim.state=ABSENT,ABSENT`); no hay SIM puesta, así que lo de datos móviles no se pudo probar de punta a punta.
+- El brillo se puede leer; el agente **no** tiene `WRITE_SETTINGS` (modo `default`), así que no puede escribirlo directamente.
+
+**Diseño y riesgos:**
+- Wi-Fi: pantalla propia con SSID + clave (misma ruta `WifiManager` que F4, que sí funciona). Lista de redes visibles queda
+  sujeta a probar `startScan` sin permiso de ubicación; si falla, se escribe el SSID a mano.
+- Datos móviles/SIM: Android 11+ no deja a un Device Owner encender o apagar los datos por API; lo que sí puede es fijar el
+  APN y bloquear roaming. Con SIM puesta, los datos suelen quedar activos solos. Para activar/desactivar se abre el panel
+  de Internet de Ajustes **durante una ventana corta** con `com.android.settings` permitido en lock task (se cierra solo a
+  los 5 minutos o al salir). Es la parte menos blindada: hay que medir en la N78 qué más alcanza el usuario desde el panel.
+- Brillo y volumen: se usa el panel de volumen de Ajustes y, para brillo, la pantalla de pantalla de Ajustes en la misma
+  ventana; alternativa si no queda bien: dar a la app `WRITE_SETTINGS` por appop con el provisioning y usar un control propio.
+- Todo se audita (`BASIC_SETTINGS_OPENED`, red cambiada) y la ventana nunca permite Ajustes completos: las restricciones de
+  usuario del Device Owner (restablecer de fábrica, depuración, usuarios nuevos) siguen puestas.
+
+**Conclusión:** es viable. Wi-Fi y brillo/volumen son seguros de hacer; datos móviles es viable con la ventana corta pero
+necesita probarse con una SIM real. Orden propuesto: (1) `openBasicSettings()` + pantalla Wi-Fi y estado; (2) panel de Internet
+y volumen en ventana corta; (3) APN por política; (4) prueba con SIM.
+
 ### A11 · Certificado de la app Argos de desarrollo
 - **Dato de Alexis:** certificado debug de su máquina `CC:A7:1B:4F:A8:70:07:0E:D9:E4:42:CA:13:89:AE:BF:00:AE:0F:96:EE:20:BA:3A:06:94:59:9A:36:14:56:2A`
   (el de la APK demo instalada en su celular). Una APK compilada en otro computador lleva otra huella. No hay certificado de
