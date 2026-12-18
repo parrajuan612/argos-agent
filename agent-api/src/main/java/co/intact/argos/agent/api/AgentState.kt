@@ -11,6 +11,8 @@ data class AgentState(
     val mode: Int,
     val policyVersion: Long,
     val leaseExpiresAt: Long,
+    /** versionCode del agente instalado (contrato v2); 0 si el agente es de la versión 1. */
+    val agentVersionCode: Long = 0,
 ) : Parcelable {
     override fun describeContents(): Int = 0
 
@@ -21,6 +23,7 @@ data class AgentState(
         dest.writeInt(mode)
         dest.writeLong(policyVersion)
         dest.writeLong(leaseExpiresAt)
+        dest.writeLong(agentVersionCode)
     }
 
     companion object {
@@ -38,6 +41,7 @@ data class AgentState(
                         mode = source.readInt(),
                         policyVersion = source.readLong(),
                         leaseExpiresAt = source.readLong(),
+                        agentVersionCode = if (source.dataAvail() >= Long.SIZE_BYTES) source.readLong() else 0,
                     )
 
                 override fun newArray(size: Int) = arrayOfNulls<AgentState>(size)

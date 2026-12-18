@@ -7,4 +7,10 @@ oneway interface IAgentListener {
     void onStateChanged(in AgentState state);
     void onLeaseWarning(long leaseExpiresAt);
     void onUpdatePending(String packageName, long versionCode);
+
+    // Contrato v2.
+    /** El modo mantenimiento empezó (active=true) o terminó. */
+    void onMaintenanceStateChanged(boolean active);
+    /** El servidor no reconoce al equipo: la app debe dejar de usar el token y esperar un nuevo enrolamiento. */
+    void onEnrollmentLost();
 }

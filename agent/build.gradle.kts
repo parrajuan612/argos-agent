@@ -28,7 +28,10 @@ val debugKeystoreFile: File by rootProject.extra
 // - release: viene de la variable de entorno ARGOS_TRUSTED_CALLERS; vacía = nadie autorizado.
 val debugTrustedCallers: String by lazy {
     val sha = certSha256(debugKeystoreFile, "android")
-    "co.intact.argos.testclient=$sha;co.intact.argos.testclient.untrusted=$sha"
+    // La app Argos demo (SCRUM-233) se firma con la llave de debug de la máquina de Alexis, distinta de la local.
+    val argosDemoCert =
+        "CC:A7:1B:4F:A8:70:07:0E:D9:E4:42:CA:13:89:AE:BF:00:AE:0F:96:EE:20:BA:3A:06:94:59:9A:36:14:56:2A"
+    "co.intact.argos.testclient=$sha;co.intact.argos.testclient.untrusted=$sha;com.vault.argos.demo=$argosDemoCert"
 }
 // Pines de la llave pública del servidor (§9.4), "sha256/…,sha256/…": principal y respaldo.
 val apiPins: String = System.getenv("ARGOS_API_PINS").orEmpty()

@@ -213,7 +213,7 @@ Documento JSON versionado y **firmado** por el servidor. El agente solo aplica p
   },
   "wifi": [{"ssid": "WM-Bodega", "security": "WPA2", "passwordRef": "secret:wifi/wm-bodega"}],
   "appConfig": {
-    "com.vault.argos": {"serverUrl": "https://api.intact.co", "siteId": "s_castellana", "defaultPowerDbm": 26}
+    "com.vault.argos": {"serverUrl": "https://api.intact.co", "defaultPowerDbm": 26}
   },
   "maintenance": {"maxMinutes": 30},
   "lease": {"enforced": true, "days": 7},

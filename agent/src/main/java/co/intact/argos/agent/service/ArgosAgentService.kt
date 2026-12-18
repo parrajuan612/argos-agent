@@ -6,7 +6,9 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.RemoteCallbackList
 import android.os.RemoteException
+import android.widget.Toast
 import co.intact.argos.agent.DeviceTelemetry
+import co.intact.argos.agent.R
 import co.intact.argos.agent.agentApp
 import co.intact.argos.agent.api.AgentState
 import co.intact.argos.agent.api.ArgosAgentApi
@@ -18,7 +20,9 @@ import co.intact.argos.agent.audit.AuditActor
 import co.intact.argos.agent.audit.AuditResult
 import co.intact.argos.agent.audit.AuditType
 import co.intact.argos.agent.identity.NotEnrolledException
-import co.intact.argos.agent.kiosk.AgentPanelActivity
+import co.intact.argos.agent.identity.DeviceToken
+import co.intact.argos.agent.net.ApiException
+import co.intact.argos.agent.unlock.ChallengeActivity
 import co.intact.argos.agent.security.CallerCheck
 import co.intact.argos.agent.state.AgentMode
 import co.intact.argos.agent.state.AgentStatus
@@ -61,14 +65,44 @@ class ArgosAgentService : Service() {
         }
     }
 
+    private var wasMaintenance = false
+
+    private val maintenanceListener: (AgentStatus) -> Unit = { status ->
+        val active = status.mode == AgentMode.MAINTENANCE
+        if (active != wasMaintenance) {
+            wasMaintenance = active
+            broadcast { it.onMaintenanceStateChanged(active) }
+        }
+    }
+
+    private fun broadcast(call: (IAgentListener) -> Unit) {
+        synchronized(listeners) {
+            val count = listeners.beginBroadcast()
+            repeat(count) { i ->
+                try {
+                    call(listeners.getBroadcastItem(i))
+                } catch (_: RemoteException) {
+                    // El cliente murió; RemoteCallbackList lo retira solo.
+                }
+            }
+            listeners.finishBroadcast()
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        agentApp.statusListeners.add(maintenanceListener)
         agentApp.statusListeners.add(statusListener)
         agentApp.leaseListeners.add(leaseListener)
     }
 
     private fun AgentStatus.toApi() =
-        AgentState(mode = mode.apiValue, policyVersion = agentApp.policy().version, leaseExpiresAt = agentApp.licenses.expiresAt)
+        AgentState(
+            mode = mode.apiValue,
+            policyVersion = agentApp.policy().version,
+            leaseExpiresAt = agentApp.licenses.expiresAt,
+            agentVersionCode = agentApp.versionCode,
+        )
 
     private val binder =
         object : IArgosAgent.Stub() {
@@ -97,6 +131,14 @@ class ArgosAgentService : Service() {
             override fun getDeviceToken(cb: ITokenCallback?) {
                 enforceTrustedCaller("getDeviceToken")
                 if (cb != null) agentApp.appScope.launch { deliverToken(cb) }
+            }
+
+            override fun refreshToken(
+                rejectedToken: String?,
+                cb: ITokenCallback?,
+            ) {
+                enforceTrustedCaller("refreshToken")
+                if (cb != null) agentApp.appScope.launch { deliverToken(cb) { agentApp.identity.refresh(rejectedToken.orEmpty()) } }
             }
 
             override fun setBusy(
@@ -128,10 +170,13 @@ class ArgosAgentService : Service() {
                         "paquete=$caller",
                         if (locked) AuditResult.REJECTED else AuditResult.OK,
                     )
-                    // Abre el panel del agente; el reto se pide con 7 toques en el logo.
+                    // Abre directo la pantalla del reto; si la app está en medio de una tarea, avisa antes de salir.
                     if (!locked) {
+                        if (agentApp.appReport.busy) {
+                            Toast.makeText(this@ArgosAgentService, R.string.maintenance_busy_warning, Toast.LENGTH_LONG).show()
+                        }
                         startActivity(
-                            Intent(this@ArgosAgentService, AgentPanelActivity::class.java)
+                            Intent(this@ArgosAgentService, ChallengeActivity::class.java)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                         )
                     }
@@ -154,19 +199,30 @@ class ArgosAgentService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
+        agentApp.statusListeners.remove(maintenanceListener)
         agentApp.statusListeners.remove(statusListener)
         agentApp.leaseListeners.remove(leaseListener)
         listeners.kill()
         super.onDestroy()
     }
 
-    private fun deliverToken(cb: ITokenCallback) {
+    private fun deliverToken(
+        cb: ITokenCallback,
+        fetch: () -> DeviceToken = { agentApp.identity.token() },
+    ) {
         try {
             try {
-                val token = agentApp.identity.token()
+                val token = fetch()
                 cb.onToken(token.value, token.expiresAt)
             } catch (e: NotEnrolledException) {
                 cb.onError(ArgosAgentApi.ERROR_NOT_ENROLLED, e.message)
+            } catch (e: ApiException) {
+                if (e.status in REVOKED_STATUSES) {
+                    cb.onError(ArgosAgentApi.ERROR_REVOKED, e.message)
+                    broadcast { it.onEnrollmentLost() }
+                } else {
+                    cb.onError(ArgosAgentApi.ERROR_NETWORK, e.message)
+                }
             } catch (e: IOException) {
                 cb.onError(ArgosAgentApi.ERROR_NETWORK, e.message)
             } catch (e: GeneralSecurityException) {
@@ -175,6 +231,11 @@ class ArgosAgentService : Service() {
         } catch (_: RemoteException) {
             // El cliente murió antes de recibir la respuesta.
         }
+    }
+
+    private companion object {
+        /** Respuestas con las que el servidor dice que no conoce o ya no acepta al equipo. */
+        val REVOKED_STATUSES = setOf(401, 403, 404)
     }
 
     /** Devuelve el paquete autorizado o lanza SecurityException (y audita el rechazo). */

@@ -33,7 +33,23 @@ class ParcelablesTest {
 
     @Test
     fun agentStateSobreviveAlParcel() {
-        val state = AgentState(AgentState.MODE_KIOSK, policyVersion = 12, leaseExpiresAt = 1_800_000_000_000)
+        val state =
+            AgentState(AgentState.MODE_KIOSK, policyVersion = 12, leaseExpiresAt = 1_800_000_000_000, agentVersionCode = 7)
         assertEquals(state, roundTrip(state, AgentState.CREATOR))
+    }
+
+    @Test
+    fun agentStateDeLaVersion1SeLeeConVersionCero() {
+        val parcel = Parcel.obtain()
+        try {
+            parcel.writeInt(AgentState.MODE_KIOSK)
+            parcel.writeLong(3)
+            parcel.writeLong(99)
+            parcel.setDataPosition(0)
+            val state = AgentState.CREATOR.createFromParcel(parcel)
+            assertEquals(AgentState(AgentState.MODE_KIOSK, 3, 99, 0), state)
+        } finally {
+            parcel.recycle()
+        }
     }
 }

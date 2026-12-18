@@ -40,7 +40,7 @@ publish() { # $1=teléfono de soporte; usa el mock en $2 (por defecto el princip
   cat >"$TMP/policy.json" <<JSON
 {"version":0,
  "kiosk":{"homePackage":"$APP","allowedPackages":["$APP","$AGENT_PKG"]},
- "appConfig":{"$APP":{"siteId":"s_prueba","defaultPowerDbm":26,"demo":true}},
+ "appConfig":{"$APP":{"defaultPowerDbm":26,"demo":true}},
  "wifi":${WIFI_JSON:-[]},
  "lease":{"enforced":${LEASE_ENFORCED:-false},"days":1},
  "branding":{"supportPhone":"$1","lockScreenInfo":"Equipo de prueba F4"}}
@@ -57,7 +57,7 @@ pass "tomó la política v1 en un latido"
 info=$(agent policyinfo "$APP")
 [[ "$(field "$info" phone)" == "+57_300_1111111" ]] || fail "no aplicó el teléfono de soporte: $info"
 [[ "$(field "$info" lockInfo)" == "Equipo_de_prueba_F4" ]] || fail "no aplicó el texto de la pantalla de bloqueo: $info"
-[[ "$info" == *"app=defaultPowerDbm:26,demo:true,siteId:s_prueba"* ]] || fail "no aplicó la configuración de la app: $info"
+[[ "$info" == *"app=defaultPowerDbm:26,demo:true"* ]] || fail "no aplicó la configuración de la app: $info"
 pass "aplicó marca y configuración administrada de la app"
 
 mode_of() { field "$(agent status)" mode; }
