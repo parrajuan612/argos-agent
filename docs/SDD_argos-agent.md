@@ -187,7 +187,7 @@ Botón "Terminar" en la banda, comando `END_MAINTENANCE`, vencimiento del tiempo
 3. `POST /agent/v1/enroll` con token, llaves públicas, atestación, serial y modelo → recibe `deviceId`, `tenantId`, **llave pública Ed25519 del servidor** (se fija y se usa para verificar política, licencia, desbloqueo y manifiestos de versión) y el secreto HMAC de §6.3 (cifrado para la llave del dispositivo).
 4. Autenticación posterior: reto-respuesta. `POST /auth/challenge` → nonce; el agente firma con su llave privada; `POST /auth/token` → **token de dispositivo** (JWT, 15 min).
    El token es un JWT firmado con la Ed25519 del servidor (`alg=EdDSA`). Cuerpos de las peticiones: [agent-api.md](agent-api.md).
-5. La app Argos obtiene `deviceId` y token por AIDL (`getDeviceToken`) y los envía como cabecera `X-Device-Token` (A28).
+5. La app Argos obtiene `deviceId` y token por AIDL (`getDeviceToken`) y los envía como cabecera `Authorization: Bearer <token>` (A28; acordado con Alexis, SCRUM-233).
 
 ---
 

@@ -7,13 +7,14 @@ Actualizado: 16-dic-2026. Fuente de verdad: [docs/SDD_argos-agent.md](docs/SDD_a
 | Fase (SDD §13) | Qué entrega | Estado |
 |---|---|---|
 | **F1** · SCRUM-81 | Proyecto, CI, Device Owner, AIDL, auditoría | ✅ En `main` (PR #1) |
-| **F2** · SCRUM-83 (local) | Kiosco, modo técnico, bloqueo, QR y código | ✅ En `main` (PR #2). Faltan pruebas físicas (§2) |
-| **F3** · SCRUM-203 | Enrolamiento, identidad, token, heartbeat | 🟡 Probada en la pistola; [PR #3](https://github.com/parrajuan612/argos-agent/pull/3) abierto (su CI y el merge se ven ahí) |
-| **F4** · SCRUM-83 (remota) + SCRUM-86 | Comandos, licencia, política firmada, Wi-Fi | ✅ Hecho en el PR #4 |
-| **F5** · SCRUM-218 | Actualización e instalación silenciosas | ⬜ |
+| **F2** · SCRUM-83 (local) | Kiosco, modo técnico, bloqueo, QR y código | ✅ En `main` (PR #2) |
+| **F3** · SCRUM-203 | Enrolamiento, identidad, token, latido | ✅ Probada en la pistola y CI verde; [PR #3](https://github.com/parrajuan612/argos-agent/pull/3) esperando merge |
+| **F4** · SCRUM-83 (remota) + SCRUM-86 | Política firmada, comandos, licencia, Wi-Fi | ✅ CI verde; [PR #4](https://github.com/parrajuan612/argos-agent/pull/4) (borrador, sobre #3) |
+| **F5** · SCRUM-218 | Actualización e instalación silenciosas | ✅ CI verde incl. autoactualización en emulador; [PR #5](https://github.com/parrajuan612/argos-agent/pull/5) (borrador, sobre #4) |
 | **F6** | Prueba en N78 real, aprovisionamiento por QR, checklist | ⬜ Necesita la N78 |
 
-Van 2 fases en `main` y una en revisión, de 6.
+El código de F1–F5 está terminado y probado; solo F1 y F2 están en `main`. Lo que falta para dar el agente por terminado
+está en la sección 2.
 
 ### F1 (hecho)
 - Módulos: `agent`, `agent-api` (AIDL `IArgosAgent`, AAR), `testclient`, `mock-server` (Ktor, rutas §10 en 501), `tools/cli` (`argos-cli ping`).
@@ -39,41 +40,43 @@ Van 2 fases en `main` y una en revisión, de 6.
 - `mock-server` implementa las rutas y guarda su estado en `~/.argos-dev/`; la CLI crea tokens de enrolamiento y QR.
 - Verificado en la pistola el 16-dic: `verify-f1.sh`, `verify-f2.sh --reboot` y `verify-f3.sh` en verde; QR aceptado con el reloj atrasado 8 min (antes y después del contacto) y adelantado 30 min.
 
-## 2. Qué falta
+### F4 (administración remota; contrato en `docs/agent-api.md`)
+- Documentos firmados por el servidor (política, licencia, comandos, contraseñas Wi-Fi) con el tipo dentro de lo firmado.
+- Política firmada: se rechaza la de firma inválida, otro cliente o versión vieja y se conserva la anterior. Aplica marca, configuración administrada de apps, `trustedCallers` y Wi-Fi (contraseña cifrada con la llave de cada equipo).
+- Comandos con `ack`, idempotentes: `LOCK`/`UNLOCK`, mantenimiento, `SYNC_POLICY`, `REBOOT`, `RESET_APP_DATA`, `WIPE`, `COLLECT_DIAGNOSTICS`, `CHECK_UPDATE`. `RESET_APP_DATA` y `WIPE` se niegan con datos sin sincronizar. `WIPE` solo está probado en unitarias.
+- Licencia (§7): vencida bloquea solo con `lease.enforced` (apagado hasta tener la cláusula legal, SCRUM-234), aviso 48 h antes y la hora nunca retrocede.
 
-### Para cerrar F3
-1. CI del PR #3 en verde (`verify-f3` se estrena en el emulador) y merge.
+### F5 (actualización remota)
+- Manifiesto firmado por canal, descarga por hash, instalación silenciosa con `PackageInstaller`; verifica hash, paquete, versión y certificado del APK; ventana horaria de la política, app libre, batería y red no medida; despliegue escalonado; máximo 3 intentos.
+- La autoactualización del agente solo se prueba en emulador (CI): el agente debug es `testOnly` y `PackageInstaller` no lo instala; la prueba construye uno que no lo es, y en una pistola real quitaría la vía de rescate con `dpm`.
 
-### Pruebas físicas pendientes (arrastradas de F2 y F3)
-- Escanear un QR real con la cámara; la lectura del token se probó por adb.
+## 2. Qué falta para terminar el agente
+
+El detalle (diseño, criterios de aceptación, dueños y orden) está en [docs/SDD_pendientes_agente.md](docs/SDD_pendientes_agente.md).
+
+### A. Código y revisión (lo puedo hacer yo)
+1. Merge de los PRs #3 → #4 → #5 (necesita aprobación; #4 y #5 están apilados).
+2. `onUpdatePending` del AIDL existe pero el agente nunca lo dispara: avisar a la app Argos cuando hay una versión esperando por `setBusy`.
+3. La primera instalación de la app Argos durante el aprovisionamiento (§12 paso 4) hoy respeta la ventana 23:00–04:00: debe instalarse sin esperar.
+4. Generador del QR de aprovisionamiento en la CLI (§12): URL del APK, checksum de su firma, Wi-Fi de preparación y extras `{enrollmentToken, tenantId, apiUrl}`.
+5. Exponer `leaseExpiresAt` y la versión de política en `getState()` (hecho) y documentar el contrato AIDL final para Alexis.
+6. Atestación: el reto lleva el primer token de enrolamiento; resolverlo antes de que el servidor la verifique.
+
+### B. Pruebas en equipo físico (necesitan la pistola o la N78)
+- Escanear un QR real con la cámara y completar el aprovisionamiento por QR desde fábrica.
 - Lectura RFID dentro del kiosco: descubrir los paquetes del fabricante para `DevPolicy.VENDOR_PACKAGES`.
-- APK de release minificado en un equipo (R8 solo se ha compilado).
+- APK de release (R8, firmado) instalado en un equipo.
+- Observar DuraSpeed durante horas de uso.
+- Checklist de salida de §12 completo en la N78: ID visible, lectura RFID, latido en el servidor.
 
-### F4 (hecho, PR #4)
-Hecho y verificado en la pistola (`scripts/verify-f4.sh`):
-- Documentos firmados (política, licencia, comandos) con el tipo dentro de lo firmado.
-- Política firmada: se rechaza la de firma inválida, otro cliente o versión vieja y se conserva la anterior; aplica marca, configuración administrada y `trustedCallers`.
-- Comandos remotos con `ack`: `LOCK`/`UNLOCK`, `START`/`END_MAINTENANCE`, `SYNC_POLICY`, `REBOOT`, `RESET_APP_DATA`, `WIPE`, `COLLECT_DIAGNOSTICS`; idempotentes por id. `WIPE` solo está probado en unitarias.
-- Licencia (§7): vencida bloquea (solo con `lease.enforced`, apagado por defecto hasta tener la cláusula legal, SCRUM-234), renovada desbloquea, aviso 48 h antes (`onLeaseWarning`) y la hora nunca retrocede.
-
-- Wi-Fi desde la política: la contraseña viaja aparte, firmada y cifrada con la llave del equipo (`docs/agent-api.md`). La hora automática ya es obligatoria por defecto en la política.
-
-Falta:
-- `CHECK_UPDATE` responde "no_implementado" hasta F5.
-
-### F5 (en curso, PR aparte)
-Hecho y verificado en la pistola (`scripts/verify-f5.sh`): manifiesto firmado, instalación silenciosa con `PackageInstaller`, rechazo de APK con certificado distinto (el hash, el paquete y la versión se prueban en unitarias), no instala con `setBusy=true`, despliegue escalonado, canal canary y `CHECK_UPDATE`.
-- La **autoactualización del agente** solo se prueba en emulador (CI): el agente debug es `testOnly` y `PackageInstaller` no lo instala; la prueba construye uno no `testOnly`, que en una pistola real quitaría la vía de rescate con `dpm`.
-- Falta: confirmar la autoactualización en CI y probar un APK de release real.
-
-### F6
-- F5 va arriba.
-- F6: N78 real, aprovisionamiento por QR (§12) y checklist de entrega.
+### C. Código que depende de terceros
+- Servidor real con los endpoints `/agent` (hoy solo el mock). El contrato está en `docs/agent-api.md`.
+- Llaves de producción en OCI Vault y 2 respaldos fuera de línea (§11); pines de certificado del servidor.
 
 ### Fuera del código
 | Quién | Qué |
 |---|---|
-| Alexis | Confirmar `com.vault.argos`, contrato AIDL y botón "Modo técnico" en la app |
+| Alexis | Respondió SCRUM-233 el 18-dic: paquete confirmado y certificado debug entregado; propone cambios al contrato (A9). Falta su certificado de release y ajustar su app |
 | Juanda | Cláusulas de bloqueo por licencia y aviso de datos (Ley 1581) |
 | Rayoutek | Cotización de firmware con marca (§17) y cómo excluir el agente de DuraSpeed |
 | Juan / Alexis | Llaves de producción en OCI Vault, 2 respaldos fuera de línea (§11) |
