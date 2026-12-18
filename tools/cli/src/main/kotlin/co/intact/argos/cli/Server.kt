@@ -7,9 +7,10 @@ import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.option
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
-import io.ktor.client.request.post
+import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpMethod
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.KSerializer
@@ -25,13 +26,22 @@ internal fun <Q, R> adminPost(
     requestSerializer: KSerializer<Q>,
     request: Q,
     responseSerializer: KSerializer<R>,
+): R = adminSend(HttpMethod.Post, server, path, ApiJson.encodeToString(requestSerializer, request), responseSerializer)
+
+internal fun <R> adminSend(
+    method: HttpMethod,
+    server: String,
+    path: String,
+    body: String,
+    responseSerializer: KSerializer<R>,
 ): R =
     runBlocking {
         try {
             HttpClient(CIO).use { client ->
                 val response =
-                    client.post(server.trimEnd('/') + path) {
-                        setBody(ApiJson.encodeToString(requestSerializer, request))
+                    client.request(server.trimEnd('/') + path) {
+                        this.method = method
+                        setBody(body)
                     }
                 val text = response.bodyAsText()
                 if (!response.status.isSuccess()) throw CliktError("El servidor respondió ${response.status}: $text")

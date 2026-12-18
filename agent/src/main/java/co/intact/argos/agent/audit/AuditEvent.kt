@@ -26,6 +26,8 @@ object AuditType {
     const val COMMAND_RECEIVED = "COMMAND_RECEIVED"
     const val COMMAND_EXECUTED = "COMMAND_EXECUTED"
     const val POLICY_APPLIED = "POLICY_APPLIED"
+    const val POLICY_REJECTED = "POLICY_REJECTED"
+    const val LEASE = "LEASE"
     const val INSTALL = "INSTALL"
     const val AIDL_CALLER_REJECTED = "AIDL_CALLER_REJECTED"
     const val ADMIN_ENABLED = "ADMIN_ENABLED"

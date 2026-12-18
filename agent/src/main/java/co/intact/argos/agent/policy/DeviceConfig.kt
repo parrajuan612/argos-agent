@@ -1,5 +1,7 @@
 package co.intact.argos.agent.policy
 
+import kotlinx.serialization.json.JsonObject
+
 /** Restricciones de usuario de Android que controla la política (§9.1 `restrictions`). */
 enum class UserRestriction {
     FACTORY_RESET,
@@ -38,4 +40,6 @@ data class DeviceConfig(
     val uninstallBlocked: List<String>,
     val organizationName: String,
     val lockScreenInfo: String,
+    /** Configuración administrada por paquete (`appConfig`, §9.1). */
+    val appRestrictions: Map<String, JsonObject> = emptyMap(),
 )

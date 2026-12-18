@@ -7,6 +7,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 class PolicyEngineTest {
     private val applied = mutableListOf<DeviceConfig>()
@@ -36,6 +38,15 @@ class PolicyEngineTest {
         assertEquals("America/Bogota", config.timeZone)
         assertEquals(listOf("co.intact.argos.agent", "com.vault.argos"), config.uninstallBlocked)
         assertEquals("Equipo de Intact Solutions · Soporte: +57 313 4963159", config.lockScreenInfo)
+    }
+
+    @Test
+    fun laConfiguracionDeLaAppLlegaEnTodosLosEstados() {
+        val appConfig = mapOf("com.vault.argos" to buildJsonObject { put("siteId", "s_castellana") })
+        val config = policy.copy(appConfig = appConfig)
+        for (mode in listOf(AgentMode.PROVISIONING, AgentMode.KIOSK, AgentMode.MAINTENANCE, AgentMode.LOCKED)) {
+            assertEquals(appConfig, engine().plan(config, mode)!!.appRestrictions)
+        }
     }
 
     @Test

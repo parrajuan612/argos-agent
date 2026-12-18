@@ -6,7 +6,7 @@ fun interface TrustedCallersProvider {
 }
 
 /**
- * F1: lista fija compilada en BuildConfig.TRUSTED_CALLERS. En F4 se reemplaza por la política firmada.
+ * Lista fija compilada en BuildConfig.TRUSTED_CALLERS: rige hasta que la política firmada traiga la suya.
  * Formato: `paquete=SHA256|SHA256;paquete2=SHA256`. Acepta hashes con ":" (formato keytool).
  */
 class StaticTrustedCallers(
@@ -34,6 +34,21 @@ class StaticTrustedCallers(
                             .toSet()
                     pkg to certs
                 }
+    }
+}
+
+/**
+ * Autoriza según la política firmada del servidor (§9.1 `trustedCallers`); mientras no traiga ninguno,
+ * rige la lista compilada ([fallback]).
+ */
+class PolicyTrustedCallers(
+    private val fromPolicy: () -> Map<String, List<String>>,
+    private val fallback: TrustedCallersProvider,
+) : TrustedCallersProvider {
+    override fun trustedCertsFor(packageName: String): Set<String> {
+        val policy = fromPolicy()
+        if (policy.isEmpty()) return fallback.trustedCertsFor(packageName)
+        return policy[packageName].orEmpty().map(::normalizeSha256).filter { it.isNotEmpty() }.toSet()
     }
 }
 

@@ -90,11 +90,15 @@ data class HeartbeatRequest(
     val events: List<AuditRecord> = emptyList(),
 )
 
-/** F4 agrega la licencia y los comandos firmados. */
 @Serializable
 data class HeartbeatResponse(
     val serverTime: Long,
+    /** Versión vigente; 0 si el cliente no tiene política publicada. */
     val policyVersion: Long = 0,
+    /** Licencia renovada ([SignedDocument.LICENSE]). */
+    val license: String? = null,
+    /** Comandos pendientes, cada uno firmado ([SignedDocument.COMMAND]). */
+    val commands: List<String> = emptyList(),
 )
 
 @Serializable

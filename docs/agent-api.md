@@ -1,7 +1,7 @@
-# Contrato del agente (SDD §10) · cuerpos de F3
+# Contrato del agente (SDD §10) · cuerpos de F3 y F4
 
 Para agregar a `argos-api.yaml`, tag `agent`. JSON; tiempos en ms epoch. La implementación de referencia es
-`mock-server/`, y las clases están en `protocol/.../AgentApiMessages.kt`. Errores: `{"error":"código"}`.
+`mock-server/`, y las clases están en `protocol/.../AgentApiMessages.kt` y `Management.kt`. Errores: `{"error":"código"}`.
 
 ## `POST /admin/v1/enrollment-tokens`
 Petición `{"tenantId"}` → `{"enrollmentToken","expiresAt"}`. Un solo uso, 24 h.
@@ -36,8 +36,55 @@ respuesta). Con otra llave: 403.
 ## `POST /agent/v1/heartbeat`
 `Authorization: Bearer <token>`. Petición: `state`, `agentVersion`, `appVersion`, `policyVersion`,
 `batteryPct`, `freeStorageBytes`, `wifiRssi` (null sin Wi-Fi), `unsyncedCount`, `lastSyncAt`, `events[]`
-(`ts`, `type`, `actor`, `detail`, `result`; máximo 200). Respuesta: `{"serverTime","policyVersion"}`.
-F4 agrega la licencia y los comandos firmados.
+(`ts`, `type`, `actor`, `detail`, `result`; máximo 200). Respuesta:
+`{"serverTime","policyVersion","license","commands":[...]}`: `license` y cada comando son documentos firmados.
 
 ## `POST /admin/v1/devices/{id}/unlock-token`
 `{"challenge":"XXXX-NNNNNN","durationMinutes"}` → `{"token","code"}` (`code` solo para 15 o 30 min).
+
+## Documentos firmados (F4)
+
+Política, licencia y comandos van como JWS compacto `cabecera.cuerpo.firma` (base64url), firmado con la Ed25519
+del servidor, la misma que el agente fija al enrolar. La cabecera es `{"alg":"EdDSA","typ":...}` y el `typ` se
+exige al verificar, para que un documento no se pueda presentar como otro.
+
+| `typ` | Contenido |
+|---|---|
+| `argos-policy` | La política de §9.1 |
+| `argos-license` | `{"deviceId","tenantId","issuedAt","expiresAt"}` |
+| `argos-command` | `{"id","deviceId","type","issuedAt","expiresAt","durationMinutes","message","force"}` |
+
+El agente rechaza un documento de otro equipo o cliente, un comando vencido o con un `id` ya ejecutado, y una
+política con `version` menor o igual a la que tiene.
+
+## `GET /agent/v1/policy`
+Con token de equipo. → `{"policy": "<argos-policy>"}`; 404 `sin_politica` si el cliente no tiene ninguna.
+
+## `POST /agent/v1/commands/{id}/ack`
+Con token de equipo. `{"status":"DONE"|"REFUSED"|"FAILED","detail"}`. Un comando se sigue entregando en cada
+latido hasta que se confirma o vence (24 h).
+
+## `POST /agent/v1/events`
+Con token de equipo. `{"events":[...]}`, para la auditoría que no cupo en el latido. → 204.
+
+## `POST /admin/v1/devices/{id}/commands`
+`{"type","durationMinutes","message","force","confirm"}` → `{"id","expiresAt"}`. Tipos: los de §9.2.
+`START_MAINTENANCE` exige `durationMinutes` de 1 a 30; `WIPE` exige `confirm` igual al ID del equipo.
+
+## `PUT /admin/v1/tenants/{id}/policy`
+La política en JSON; el servidor pone `version` (la anterior + 1) y `tenantId`, y la firma. → `{"version"}`.
+Rechaza (400) un `homePackage` fuera de `allowedPackages`, mantenimiento fuera de 1–30 min, latido de menos de
+15 min o licencia de menos de un día.
+
+En el mock, `LEASE_SECONDS=120` acorta la licencia para probar el bloqueo sin esperar días.
+
+## Contraseñas Wi-Fi
+
+La política (igual para todo el cliente) lleva `wifi: [{ssid, security: OPEN|WPA2, passwordRef}]` y nunca la contraseña.
+El equipo la pide aparte con `GET /agent/v1/wifi-secrets` (token del equipo) y recibe `{secrets}`: un documento firmado
+(`typ: argos-wifi`) con `{deviceId, tenantId, secrets: {passwordRef → contraseña cifrada}}`. Cada contraseña va cifrada
+con la llave pública del equipo (RSA-OAEP, como el secreto de desbloqueo) y solo se incluyen las que la política pide.
+El agente descarta el documento si la firma, el equipo o el cliente no coinciden, y reintenta en el siguiente latido
+si falla algo.
+
+Admin (mock): `PUT /admin/v1/tenants/{id}/wifi-secrets/{ref}` con `{password}`; CLI: `argos-cli wifi set-secret`.

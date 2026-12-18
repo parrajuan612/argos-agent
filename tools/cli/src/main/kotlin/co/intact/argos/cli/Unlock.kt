@@ -22,7 +22,7 @@ import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
 
-private class Group(
+internal class Group(
     name: String,
     private val description: String,
 ) : CliktCommand(name = name) {

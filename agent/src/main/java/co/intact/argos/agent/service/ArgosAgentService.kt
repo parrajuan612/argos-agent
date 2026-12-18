@@ -47,12 +47,28 @@ class ArgosAgentService : Service() {
         }
     }
 
+    private val leaseListener: (Long) -> Unit = { expiresAt ->
+        synchronized(listeners) {
+            val count = listeners.beginBroadcast()
+            repeat(count) { i ->
+                try {
+                    listeners.getBroadcastItem(i).onLeaseWarning(expiresAt)
+                } catch (_: RemoteException) {
+                    // El cliente murió; RemoteCallbackList lo retira solo.
+                }
+            }
+            listeners.finishBroadcast()
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         agentApp.statusListeners.add(statusListener)
+        agentApp.leaseListeners.add(leaseListener)
     }
 
-    private fun AgentStatus.toApi() = AgentState(mode = mode.apiValue, policyVersion = 0, leaseExpiresAt = 0)
+    private fun AgentStatus.toApi() =
+        AgentState(mode = mode.apiValue, policyVersion = agentApp.policy().version, leaseExpiresAt = agentApp.licenses.expiresAt)
 
     private val binder =
         object : IArgosAgent.Stub() {
@@ -139,6 +155,7 @@ class ArgosAgentService : Service() {
 
     override fun onDestroy() {
         agentApp.statusListeners.remove(statusListener)
+        agentApp.leaseListeners.remove(leaseListener)
         listeners.kill()
         super.onDestroy()
     }

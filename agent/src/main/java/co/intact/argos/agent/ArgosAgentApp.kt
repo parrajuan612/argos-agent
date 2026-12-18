@@ -26,12 +26,28 @@ import co.intact.argos.agent.audit.AuditActor
 import co.intact.argos.agent.audit.AuditDatabase
 import co.intact.argos.agent.audit.AuditLog
 import co.intact.argos.agent.audit.AuditType
+import co.intact.argos.agent.commands.AndroidCommandActions
+import co.intact.argos.agent.commands.CommandRunner
+import co.intact.argos.agent.commands.PrefsSeenCommands
+import co.intact.argos.agent.audit.AuditResult
 import co.intact.argos.agent.kiosk.KioskHomeActivity
+import co.intact.argos.agent.wifi.AndroidWifiConfigurator
+import co.intact.argos.agent.wifi.PrefsWifiStore
+import co.intact.argos.agent.wifi.WifiSync
+import android.net.wifi.WifiManager
+import co.intact.argos.agent.license.LeaseAlarm
+import co.intact.argos.agent.license.LeaseGuard
+import co.intact.argos.agent.license.LicenseManager
+import co.intact.argos.agent.license.PrefsLicenseStore
 import co.intact.argos.agent.policy.AndroidDeviceAdminGateway
 import co.intact.argos.agent.policy.DevPolicy
 import co.intact.argos.agent.policy.PolicyEngine
+import co.intact.argos.agent.policy.PolicyManager
+import co.intact.argos.agent.policy.PolicySync
+import co.intact.argos.agent.policy.PrefsPolicyStore
 import co.intact.argos.agent.security.AndroidPackageSignatureSource
 import co.intact.argos.agent.security.CallerVerifier
+import co.intact.argos.agent.security.PolicyTrustedCallers
 import co.intact.argos.agent.security.StaticTrustedCallers
 import co.intact.argos.agent.state.AgentStateController
 import co.intact.argos.agent.state.AgentStatus
@@ -45,6 +61,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArraySet
 
 /** Composición del agente: dependencias de vida igual a la del proceso. */
@@ -62,11 +79,58 @@ class ArgosAgentApp :
     }
 
     val callerVerifier: CallerVerifier by lazy {
-        CallerVerifier(AndroidPackageSignatureSource(packageManager), StaticTrustedCallers(BuildConfig.TRUSTED_CALLERS))
+        CallerVerifier(
+            AndroidPackageSignatureSource(packageManager),
+            PolicyTrustedCallers({ policy().trustedCallers }, StaticTrustedCallers(BuildConfig.TRUSTED_CALLERS)),
+        )
     }
 
-    /** F2: política local de desarrollo; en F4 llega firmada del servidor. */
-    fun policy(): Policy = DevPolicy.current()
+    private fun serverKeys() = listOfNotNull(identity.identity?.let { Ed25519.decodeKey(it.serverKey) })
+
+    /** La del servidor, firmada, cuando ya hay una; mientras tanto la local de desarrollo. */
+    val policies: PolicyManager by lazy {
+        PolicyManager(
+            store = PrefsPolicyStore(this),
+            fallback = DevPolicy::current,
+            serverKeys = ::serverKeys,
+            tenantId = { identity.identity?.tenantId },
+        )
+    }
+
+    fun policy(): Policy = policies.current()
+
+    private val policySync: PolicySync by lazy {
+        PolicySync(
+            identity = identity,
+            api = ::api,
+            policies = policies,
+            onAccepted = {
+                coordinator.policyChanged()
+                scheduleHeartbeat()
+            },
+            audit = { detail, result -> auditLog.log(AuditType.POLICY_REJECTED, AuditActor.REMOTE, detail, result) },
+        )
+    }
+
+    private val wifiSync: WifiSync by lazy {
+        WifiSync(
+            store = PrefsWifiStore(this),
+            policy = ::policy,
+            api = { identity.identity?.apiUrl?.let(::api) },
+            token = { identity.token().value },
+            serverKeys = ::serverKeys,
+            deviceId = { identity.identity?.deviceId },
+            tenantId = { identity.identity?.tenantId },
+            decrypt = deviceCrypto::decrypt,
+            configurator = AndroidWifiConfigurator(this, getSystemService(WifiManager::class.java)),
+            audit = { detail, result -> auditLog.log(AuditType.POLICY_APPLIED, AuditActor.SYSTEM, detail, result) },
+        )
+    }
+
+    private fun syncPolicyAndWifi(serverVersion: Long) {
+        policySync.sync(serverVersion)
+        wifiSync.sync()
+    }
 
     private val endpoints by lazy {
         ApiEndpointPolicy(
@@ -106,8 +170,80 @@ class ArgosAgentApp :
     val appReport = AppReport()
 
     val heartbeat: HeartbeatSender by lazy {
-        HeartbeatSender(identity, database.auditDao(), ::api, ::telemetry)
+        HeartbeatSender(identity, database.auditDao(), ::api, ::telemetry, ::syncPolicyAndWifi, ::runCommands, ::renewLicense)
     }
+
+    val licenses: LicenseManager by lazy {
+        LicenseManager(
+            store = PrefsLicenseStore(this),
+            serverKeys = ::serverKeys,
+            deviceId = { identity.identity?.deviceId },
+            tenantId = { identity.identity?.tenantId },
+            clock = { identity.serverNow() },
+        )
+    }
+
+    /** Quienes quieren enterarse de que la licencia está por vencer (el servicio AIDL). */
+    val leaseListeners = CopyOnWriteArraySet<(Long) -> Unit>()
+
+    val leaseGuard: LeaseGuard by lazy {
+        LeaseGuard(
+            licenses = licenses,
+            enforced = { policy().lease.enforced },
+            status = { coordinator.status },
+            dispatch = { event -> coordinator.dispatch(event, AuditActor.SYSTEM) },
+            onWarning = { expiresAt -> leaseListeners.forEach { it(expiresAt) } },
+            scheduleCheck = { delay -> LeaseAlarm.schedule(this, delay) },
+            audit = { type, detail, result -> auditLog.log(type, AuditActor.SYSTEM, detail, result) },
+        )
+    }
+
+    private fun renewLicense(signed: String) {
+        when (val outcome = licenses.accept(signed)) {
+            is LicenseManager.Outcome.Accepted -> leaseGuard.check()
+            // "no_renueva" es lo normal si el servidor reenvía la misma; el resto sí se deja a la vista.
+            is LicenseManager.Outcome.Rejected ->
+                if (outcome.reason != "no_renueva") {
+                    auditLog.log(AuditType.LEASE, AuditActor.REMOTE, "licencia descartada: ${outcome.reason}", AuditResult.REJECTED)
+                }
+        }
+    }
+
+    private val commandRunner: CommandRunner by lazy {
+        val dpm = getSystemService(DevicePolicyManager::class.java)
+        CommandRunner(
+            seen = PrefsSeenCommands(this),
+            serverKeys = ::serverKeys,
+            deviceId = { identity.identity?.deviceId },
+            now = { identity.serverNow() },
+            dispatch = { event -> coordinator.dispatch(event) },
+            status = { coordinator.status },
+            homePackage = { policy().kiosk.homePackage },
+            unsyncedCount = { appReport.unsyncedCount },
+            appBusy = { appReport.busy },
+            actions = AndroidCommandActions(dpm, AgentAdminReceiver.component(this), ::diagnostics),
+            audit = { type, detail, result -> auditLog.log(type, AuditActor.REMOTE, detail, result) },
+        )
+    }
+
+    /** Ejecuta los comandos del latido y devuelve cada confirmación; lo irreversible va después de confirmar. */
+    private fun runCommands(documents: List<String>) {
+        val apiUrl = identity.identity?.apiUrl ?: return
+        commandRunner.handle(documents).forEach { handled ->
+            try {
+                api(apiUrl).ack(identity.token().value, handled.id, handled.ack)
+            } catch (_: IOException) {
+                // El servidor lo reenvía y el agente repite la confirmación sin volver a ejecutarlo.
+            }
+            handled.afterAck?.invoke()
+        }
+    }
+
+    // Solo se informa el espacio libre; no se va a reservar.
+    @SuppressLint("UsableSpace")
+    private fun diagnostics() =
+        "modo=${coordinator.status.mode} agente=${BuildConfig.VERSION_NAME} politica=${policy().version} " +
+            "bateria=${DeviceTelemetry.batteryPct(this)} libre=${filesDir.usableSpace} sinSincronizar=${appReport.unsyncedCount}"
 
     // Solo se informa el espacio libre; no se va a reservar.
     @SuppressLint("UsableSpace")
@@ -146,9 +282,14 @@ class ArgosAgentApp :
     }
 
     private fun startHeartbeat() {
+        scheduleHeartbeat()
+        heartbeatNow()
+    }
+
+    /** También al cambiar la política, por si trae otro intervalo. */
+    private fun scheduleHeartbeat() {
         val current = identity.identity ?: return
         AgentWork.scheduleHeartbeat(this, policy().heartbeat.intervalMinutes, isLocal(current.apiUrl))
-        heartbeatNow()
     }
 
     /** Quienes quieren enterarse de los cambios de estado (el servicio AIDL). */
@@ -158,7 +299,7 @@ class ArgosAgentApp :
         UnlockVerifier(
             store = PrefsUnlockStore(this),
             deviceId = { deviceId },
-            publicKeys = { listOfNotNull(identity.identity?.let { Ed25519.decodeKey(it.serverKey) }) },
+            publicKeys = ::serverKeys,
             mac = { if (identity.enrolled) deviceCrypto.unlockMac() else null },
             maxMinutes = { policy().maintenance.maxMinutes },
             audit = { detail, result -> auditLog.log(AuditType.UNLOCK_ATTEMPT, AuditActor.LOCAL, detail, result) },
@@ -199,6 +340,7 @@ class ArgosAgentApp :
         super.onCreate()
         appScope.launch { auditLog.prune() }
         coordinator.start()
+        leaseGuard.check()
         resumeNetworkWork()
     }
 

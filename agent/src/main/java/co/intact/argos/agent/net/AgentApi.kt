@@ -2,13 +2,16 @@ package co.intact.argos.agent.net
 
 import co.intact.argos.protocol.ApiJson
 import co.intact.argos.protocol.ChallengeRequest
+import co.intact.argos.protocol.CommandAck
 import co.intact.argos.protocol.ChallengeResponse
 import co.intact.argos.protocol.EnrollRequest
 import co.intact.argos.protocol.EnrollResponse
 import co.intact.argos.protocol.HeartbeatRequest
 import co.intact.argos.protocol.HeartbeatResponse
+import co.intact.argos.protocol.PolicyResponse
 import co.intact.argos.protocol.TokenRequest
 import co.intact.argos.protocol.TokenResponse
+import co.intact.argos.protocol.WifiSecretsResponse
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import okhttp3.CertificatePinner
@@ -32,6 +35,16 @@ interface AgentApi {
         token: String,
         request: HeartbeatRequest,
     ): HeartbeatResponse
+
+    fun policy(token: String): PolicyResponse
+
+    fun wifiSecrets(token: String): WifiSecretsResponse
+
+    fun ack(
+        token: String,
+        commandId: String,
+        ack: CommandAck,
+    ): CommandAck
 }
 
 /** El servidor respondió con un error HTTP. */
@@ -86,18 +99,37 @@ class HttpAgentApi(
         request: HeartbeatRequest,
     ) = post("heartbeat", request, HeartbeatRequest.serializer(), HeartbeatResponse.serializer(), token)
 
+    override fun policy(token: String) = get("policy", PolicyResponse.serializer(), token)
+
+    override fun wifiSecrets(token: String) = get("wifi-secrets", WifiSecretsResponse.serializer(), token)
+
+    override fun ack(
+        token: String,
+        commandId: String,
+        ack: CommandAck,
+    ) = post("commands/$commandId/ack", ack, CommandAck.serializer(), CommandAck.serializer(), token)
+
     private fun <Q, R> post(
         path: String,
         body: Q,
         requestSerializer: KSerializer<Q>,
         responseSerializer: KSerializer<R>,
         token: String? = null,
+    ): R = call(path, responseSerializer, token) { post(ApiJson.encodeToString(requestSerializer, body).toRequestBody(JSON)) }
+
+    private fun <R> get(
+        path: String,
+        responseSerializer: KSerializer<R>,
+        token: String,
+    ): R = call(path, responseSerializer, token) { get() }
+
+    private fun <R> call(
+        path: String,
+        responseSerializer: KSerializer<R>,
+        token: String?,
+        method: Request.Builder.() -> Request.Builder,
     ): R {
-        val request =
-            Request
-                .Builder()
-                .url("${apiUrl.trimEnd('/')}/agent/v1/$path")
-                .post(ApiJson.encodeToString(requestSerializer, body).toRequestBody(JSON))
+        val request = Request.Builder().url("${apiUrl.trimEnd('/')}/agent/v1/$path").method()
         if (token != null) request.header("Authorization", "Bearer $token")
         policy.client(apiUrl).newCall(request.build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
