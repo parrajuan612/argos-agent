@@ -178,6 +178,7 @@ class ArgosAgentApp :
             installer = AndroidApkInstaller(this),
             workDir = { File(cacheDir, "updates") },
             audit = { detail, result -> auditLog.log(AuditType.INSTALL, AuditActor.REMOTE, detail, result) },
+            onPending = { packageName, versionCode -> updatePendingListeners.forEach { it(packageName, versionCode) } },
         )
     }
 
@@ -234,6 +235,9 @@ class ArgosAgentApp :
 
     /** Quienes quieren enterarse de que la licencia está por vencer (el servicio AIDL). */
     val leaseListeners = CopyOnWriteArraySet<(Long) -> Unit>()
+
+    /** Quienes quieren enterarse de que una versión espera para instalarse (el servicio AIDL). */
+    val updatePendingListeners = CopyOnWriteArraySet<(String, Long) -> Unit>()
 
     val leaseGuard: LeaseGuard by lazy {
         LeaseGuard(

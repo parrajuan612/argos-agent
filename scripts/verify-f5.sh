@@ -128,6 +128,8 @@ agent heartbeat >/dev/null
 sleep 10
 tc_is "$V2" || fail "instaló con la app ocupada (versión $(version_of $TC))"
 pass "con setBusy=true sigue en $V2"
+wait_for 20 audit_has "actualización pendiente $TC $V3" || fail "no avisó que la versión $V3 quedó esperando"
+pass "avisó (auditoría y onUpdatePending) que la versión $V3 espera"
 agent busy false >/dev/null
 send_command --type CHECK_UPDATE >/dev/null
 agent heartbeat >/dev/null
