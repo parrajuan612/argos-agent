@@ -1,0 +1,116 @@
+package co.intact.argos.agent.net
+
+import co.intact.argos.protocol.ApiJson
+import co.intact.argos.protocol.ChallengeRequest
+import co.intact.argos.protocol.ChallengeResponse
+import co.intact.argos.protocol.EnrollRequest
+import co.intact.argos.protocol.EnrollResponse
+import co.intact.argos.protocol.HeartbeatRequest
+import co.intact.argos.protocol.HeartbeatResponse
+import co.intact.argos.protocol.TokenRequest
+import co.intact.argos.protocol.TokenResponse
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
+import okhttp3.CertificatePinner
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/** Rutas del contrato §10 que usa el agente en F3. */
+interface AgentApi {
+    fun enroll(request: EnrollRequest): EnrollResponse
+
+    fun challenge(request: ChallengeRequest): ChallengeResponse
+
+    fun token(request: TokenRequest): TokenResponse
+
+    fun heartbeat(
+        token: String,
+        request: HeartbeatRequest,
+    ): HeartbeatResponse
+}
+
+/** El servidor respondió con un error HTTP. */
+class ApiException(
+    val status: Int,
+    message: String,
+) : IOException(message)
+
+/** A qué servidor se puede hablar y con qué pines (§9.4). */
+class ApiEndpointPolicy(
+    /** `sha256/…`: llave principal y de respaldo. */
+    private val pins: List<String>,
+    /** Solo debug: http contra localhost (mock-server por `adb reverse`). */
+    private val allowLocalCleartext: Boolean,
+) {
+    fun isLocal(apiUrl: String): Boolean = apiUrl.toHttpUrlOrNull()?.host in LOCAL_HOSTS
+
+    /** Cliente para esa URL; IOException si no cumple la política. */
+    fun client(apiUrl: String): OkHttpClient {
+        val url = apiUrl.toHttpUrlOrNull() ?: throw IOException("URL del servidor inválida")
+        val builder = OkHttpClient.Builder().callTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS).followRedirects(false)
+        if (allowLocalCleartext && url.host in LOCAL_HOSTS) return builder.build()
+        if (!url.isHttps) throw IOException("El servidor debe usar HTTPS")
+        if (pins.size < MIN_PINS) throw IOException("Faltan los pines del servidor (principal y respaldo)")
+        return builder
+            .certificatePinner(CertificatePinner.Builder().add(url.host, *pins.toTypedArray()).build())
+            .build()
+    }
+
+    private companion object {
+        val LOCAL_HOSTS = setOf("localhost", "127.0.0.1")
+        const val MIN_PINS = 2
+        const val TIMEOUT_SECONDS = 30L
+    }
+}
+
+class HttpAgentApi(
+    private val apiUrl: String,
+    private val policy: ApiEndpointPolicy,
+) : AgentApi {
+    override fun enroll(request: EnrollRequest) =
+        post("enroll", request, EnrollRequest.serializer(), EnrollResponse.serializer())
+
+    override fun challenge(request: ChallengeRequest) =
+        post("auth/challenge", request, ChallengeRequest.serializer(), ChallengeResponse.serializer())
+
+    override fun token(request: TokenRequest) =
+        post("auth/token", request, TokenRequest.serializer(), TokenResponse.serializer())
+
+    override fun heartbeat(
+        token: String,
+        request: HeartbeatRequest,
+    ) = post("heartbeat", request, HeartbeatRequest.serializer(), HeartbeatResponse.serializer(), token)
+
+    private fun <Q, R> post(
+        path: String,
+        body: Q,
+        requestSerializer: KSerializer<Q>,
+        responseSerializer: KSerializer<R>,
+        token: String? = null,
+    ): R {
+        val request =
+            Request
+                .Builder()
+                .url("${apiUrl.trimEnd('/')}/agent/v1/$path")
+                .post(ApiJson.encodeToString(requestSerializer, body).toRequestBody(JSON))
+        if (token != null) request.header("Authorization", "Bearer $token")
+        policy.client(apiUrl).newCall(request.build()).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw ApiException(response.code, "HTTP ${response.code} en $path")
+            return try {
+                ApiJson.decodeFromString(responseSerializer, text)
+            } catch (e: SerializationException) {
+                throw IOException("Respuesta inválida en $path", e)
+            }
+        }
+    }
+
+    private companion object {
+        val JSON = "application/json".toMediaType()
+    }
+}

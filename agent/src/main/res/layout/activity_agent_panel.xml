@@ -26,6 +26,13 @@
             android:textColor="@color/screen_text"
             android:textSize="16sp" />
         <Button
+            android:id="@+id/sync"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/panel_sync" />
+
+        <Button
             android:id="@+id/close"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

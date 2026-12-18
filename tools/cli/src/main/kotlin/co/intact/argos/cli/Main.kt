@@ -4,8 +4,6 @@ import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.main
 import com.github.ajalt.clikt.core.subcommands
-import com.github.ajalt.clikt.parameters.options.default
-import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.versionOption
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
@@ -24,7 +22,7 @@ class ArgosCli : CliktCommand(name = "argos-cli") {
 }
 
 class Ping : CliktCommand() {
-    private val server by option("--server", help = "URL del servidor").default("http://localhost:8080")
+    private val server by serverOption()
 
     override fun help(context: Context) = "Verifica que el servidor (o el mock-server) responda."
 
@@ -36,6 +34,6 @@ class Ping : CliktCommand() {
         }
 }
 
-fun cli() = ArgosCli().subcommands(Ping(), dev(), unlock())
+fun cli() = ArgosCli().subcommands(Ping(), dev(), enrollToken(), unlock())
 
 fun main(args: Array<String>) = cli().main(args)

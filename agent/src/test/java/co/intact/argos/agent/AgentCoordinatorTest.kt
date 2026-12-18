@@ -56,7 +56,7 @@ class AgentCoordinatorTest {
             engine = PolicyEngine({ applied += it }, "agente", "home", keepUsbDebugging = true),
             policy = { Policy(version = 0, kiosk = Policy.Kiosk("app", listOf("app"))) },
             isDeviceOwner = { owner },
-            canEnterKiosk = canEnterKiosk,
+            canEnterKiosk = { canEnterKiosk },
             effects =
                 object : AgentEffects {
                     override fun sync(status: AgentStatus) = Unit

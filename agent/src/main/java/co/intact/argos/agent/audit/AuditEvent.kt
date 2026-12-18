@@ -34,6 +34,7 @@ object AuditType {
     const val ADMIN_POLICY_COMPLIANCE = "ADMIN_POLICY_COMPLIANCE"
     const val PROVISIONING_COMPLETE = "PROVISIONING_COMPLETE"
     const val MAINTENANCE_REQUESTED = "MAINTENANCE_REQUESTED"
+    const val ENROLLMENT = "ENROLLMENT"
 }
 
 /** Quién originó la acción (SDD §9.6). */

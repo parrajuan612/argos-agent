@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 # Criterios de aceptación de F2 (SDD §13) sobre un equipo donde el agente debug ya es Device Owner
-# (correr antes scripts/verify-f1.sh). Requiere que el agente se haya compilado con las llaves de
-# `argos-cli dev init`. No reinicia el equipo salvo con --reboot.
+# (correr antes scripts/verify-f1.sh).
+# No reinicia el equipo salvo con --reboot. Levanta el mock-server y enrola el agente (F3).
 # Uso: scripts/verify-f2.sh [--reboot]   (ANDROID_SERIAL elige el dispositivo si hay varios)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-
-AGENT_PKG=co.intact.argos.agent
-CLI=tools/cli/build/install/argos-cli/bin/argos-cli
 
 pass() { echo "  ✔ $*"; }
 annotate() { [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::error title=verify-f2::$*" || true; }
@@ -18,18 +15,9 @@ fail() {
 }
 trap 'rc=$?; annotate "línea $LINENO: \"$BASH_COMMAND\" terminó con código $rc"' ERR
 
-[[ -x "$CLI" ]] || ./gradlew --console=plain -q :tools:cli:installDist
+source scripts/lib-mock.sh
 adb shell dpm list-owners | grep -q "$AGENT_PKG" || fail "el agente no es Device Owner (corre verify-f1.sh)"
 
-# Los tokens QR toleran 2 min de diferencia de reloj; sin red la pistola no lo corrige sola.
-skew=$(($(date +%s) - $(adb shell date +%s | tr -d '\r')))
-((${skew#-} <= 120)) || fail "el reloj del equipo difiere ${skew}s: conéctalo a Wi-Fi o usa: adb shell cmd alarm set-time \$(date +%s%3N)"
-
-agent() { # $1=comando $2=valor → "mode=… device=… challenge=… result=…"
-  adb shell "am broadcast -n $AGENT_PKG/.debug.DebugCommandsReceiver --es cmd '$1' --es value '${2:-}'" |
-    tr -d '\r' | sed -n 's/.*data="\(.*\)".*/\1/p'
-}
-field() { sed -n "s/.*$2=\([^ ]*\).*/\1/p" <<<"$1"; } # $1=respuesta $2=campo
 expect_mode() {
   local out
   out=$(agent status)
@@ -44,8 +32,12 @@ expect_pinned() {
   fail "el equipo no está en lock task: $(locktask)"
 }
 token() { # $1=respuesta del agente $2=minutos
-  "$CLI" unlock qr --token-only --device "$(field "$1" device)" --challenge "$(field "$1" challenge)" --minutes "$2"
+  "$CLI" unlock qr --server "$SERVER" --token-only --device "$(field "$1" device)" --challenge "$(field "$1" challenge)" --minutes "$2" |
+    tail -1
 }
+
+start_mock
+enroll_agent
 
 echo "1) Kiosco"
 adb shell input keyevent KEYCODE_WAKEUP
@@ -103,6 +95,7 @@ if [[ "${1:-}" == "--reboot" ]]; then
   expect_mode MAINTENANCE
   adb reboot
   adb wait-for-device
+  adb reverse "tcp:$PORT_MOCK" "tcp:$PORT_MOCK" >/dev/null
   until [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; do sleep 2; done
   sleep 10
   expect_mode KIOSK

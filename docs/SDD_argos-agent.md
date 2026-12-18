@@ -134,6 +134,7 @@ Intact entrega pistolas RFID (hoy N78, ~$3.2M COP c/u) a clientes, posiblemente 
 | **BLOQUEADO** | Pantalla completa con logo Intact: "Equipo bloqueado. Soporte Intact: +57 313 4963159" (de `branding.supportPhone`) + ID del equipo + motivo (sin conexión N días / bloqueo administrativo) | Solo el agente. Sigue enviando latidos para poder ser desbloqueado. **No borra datos** |
 
 Reglas:
+- Un equipo pasa de APROVISIONANDO a KIOSCO solo cuando está enrolado (F3): sin las llaves del servidor no habría forma local de salir.
 - El estado se persiste; al encender, el agente arranca primero (`BOOT_COMPLETED` + actividad de inicio persistente) y restaura el estado.
 - **BLOQUEADO tiene prioridad** sobre todo; MANTENIMIENTO no puede iniciarse desde BLOQUEADO.
 
@@ -156,6 +157,7 @@ Tres vías, todas con auditoría y caducidad. **No existe un PIN fijo compartido
 3. El admin, desde CLI/consola, genera un **token de desbloqueo**: `{deviceId, nonce, duración, emitido, vence(+10 min)}` firmado con la llave Ed25519 del servidor, presentado como **QR**.
 4. El técnico escanea el QR con la pistola (cámara o motor de códigos). El agente verifica firma con la llave pública fijada en el enrolamiento, nonce y vigencia → MANTENIMIENTO.
 5. Un solo uso: el nonce se invalida.
+6. (Agregado en F3, 16-dic) La vigencia del token se valida con la **hora del servidor** vista en el último contacto, porque sin red el reloj de la pistola puede ir atrasado. Se cuenta con el reloj monotónico desde ese contacto; tras un reinicio, con la diferencia que tenía el reloj del equipo.
 
 ### 6.3 Local sin red — código numérico (respaldo)
 Si no hay cámara útil: el admin dicta un **código de 8 dígitos** = HMAC-SHA256(`secretoDispositivo`, `nonce‖duración`) truncado. El `secretoDispositivo` se crea en el enrolamiento, vive en Android Keystore (no exportable) y en el servidor cifrado. Límite: 5 intentos fallidos → bloqueo de la pantalla de reto por 15 min (crece exponencialmente).
@@ -181,8 +183,10 @@ Botón "Terminar" en la banda, comando `END_MAINTENANCE`, vencimiento del tiempo
 
 1. En el aprovisionamiento, el QR trae un **token de enrolamiento** de un solo uso, ligado a un cliente (`tenantId`), vigente 24 h.
 2. El agente genera un par de llaves **EC P-256 en Android Keystore** (StrongBox si existe; no exportable) y pide **certificado de atestación** si el hardware lo soporta.
-3. `POST /agent/v1/enroll` con token, llave pública, atestación, serial y modelo → recibe `deviceId`, `tenantId`, **llave pública Ed25519 del servidor** (se fija y se usa para verificar política, licencia, desbloqueo y manifiestos de versión) y el secreto HMAC de §6.3 (cifrado para la llave del dispositivo).
+2b. (Agregado en F3, 16-dic) Genera además un par **RSA 2048** en Keystore que solo sirve para recibir cifrado el secreto HMAC: la llave EC es de firma y no descifra.
+3. `POST /agent/v1/enroll` con token, llaves públicas, atestación, serial y modelo → recibe `deviceId`, `tenantId`, **llave pública Ed25519 del servidor** (se fija y se usa para verificar política, licencia, desbloqueo y manifiestos de versión) y el secreto HMAC de §6.3 (cifrado para la llave del dispositivo).
 4. Autenticación posterior: reto-respuesta. `POST /auth/challenge` → nonce; el agente firma con su llave privada; `POST /auth/token` → **token de dispositivo** (JWT, 15 min).
+   El token es un JWT firmado con la Ed25519 del servidor (`alg=EdDSA`). Cuerpos de las peticiones: [agent-api.md](agent-api.md).
 5. La app Argos obtiene `deviceId` y token por AIDL (`getDeviceToken`) y los envía como cabecera `X-Device-Token` (A28).
 
 ---

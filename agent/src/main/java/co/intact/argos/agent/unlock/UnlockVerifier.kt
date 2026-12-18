@@ -30,12 +30,14 @@ sealed interface UnlockResult {
 class UnlockVerifier(
     private val store: UnlockStore,
     private val deviceId: () -> String,
-    private val publicKeys: List<ByteArray>,
-    private val mac: ((ByteArray) -> ByteArray)?,
+    private val publicKeys: () -> List<ByteArray>,
+    private val mac: () -> ((ByteArray) -> ByteArray)?,
     private val maxMinutes: () -> Int,
     private val audit: (detail: String, result: String) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
     private val newNonce: () -> String = { Challenge.newNonce() },
+    /** Hora del servidor conocida: con ella se valida el QR aunque el reloj del equipo esté atrasado. */
+    private val serverClock: () -> Long = clock,
 ) {
     /** Nonce vigente; crea uno si no hay o venció. */
     @Synchronized
@@ -59,11 +61,11 @@ class UnlockVerifier(
         val verification =
             UnlockToken.verify(
                 text = text,
-                trustedKeys = publicKeys,
+                trustedKeys = publicKeys(),
                 expectedDeviceId = deviceId(),
                 expectedNonce = currentNonce(),
                 maxDurationMinutes = maxMinutes(),
-                nowSeconds = clock() / 1000,
+                nowSeconds = serverClock() / 1000,
             )
         return when (verification) {
             is UnlockVerification.Accepted -> accept(verification.token.durationMinutes, MaintenanceVia.SIGNED_QR)
@@ -77,7 +79,7 @@ class UnlockVerifier(
     @Synchronized
     fun submitCode(code: String): UnlockResult {
         lockedOut("codigo")?.let { return it }
-        val hmac = mac
+        val hmac = mac()
         if (hmac == null) {
             audit("via=codigo motivo=SIN_SECRETO", AuditResult.REJECTED)
             return UnlockResult.Rejected("SIN_SECRETO")

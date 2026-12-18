@@ -16,6 +16,7 @@ class AgentPanelActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_agent_panel)
         findViewById<View>(R.id.logo).setOnSecretTaps { startActivity(Intent(this, ChallengeActivity::class.java)) }
+        findViewById<View>(R.id.sync).setOnClickListener { agentApp.heartbeatNow() }
         findViewById<View>(R.id.close).setOnClickListener { finish() }
     }
 

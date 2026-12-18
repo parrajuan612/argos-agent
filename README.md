@@ -1,7 +1,7 @@
 # argos-agent
 
 Agente Device Owner de las pistolas Intact. La fuente de verdad es [docs/SDD_argos-agent.md](docs/SDD_argos-agent.md);
-se construye por fases (§13). Este repo está en **F2 · J9 · SCRUM-83 (parte local)**.
+se construye por fases (§13). Este repo está en **F3 · J10 · SCRUM-203**.
 
 ## Módulos
 
@@ -11,8 +11,8 @@ se construye por fases (§13). Este repo está en **F2 · J9 · SCRUM-83 (parte 
 | `protocol` | JVM compartido: política, token QR Ed25519, código HMAC, reto |
 | `agent-api` | Contrato AIDL `IArgosAgent` (§9.5), publicado como AAR para la app Argos. Su manifiesto agrega el `<queries>` que la app necesita para ver al agente |
 | `testclient` | App de prueba: variante `trusted` (llave debug, autorizada) y `untrusted` (llave desechable generada en `build/`) |
-| `mock-server` | Ktor en `127.0.0.1`. Contrato §10; implementa `unlock-token`, el resto responde 501 con la fase |
-| `tools/cli` | `argos-cli` (clikt): `ping`, `dev init`, `unlock qr`, `unlock code` |
+| `mock-server` | Ktor en `127.0.0.1`. Contrato §10: enrolamiento, autenticación, latido y `unlock-token`; lo demás responde 501 con la fase |
+| `tools/cli` | `argos-cli` (clikt): `ping`, `dev init`, `enroll-token create`, `unlock qr`, `unlock code` |
 | `tools/logo` | `svg2vd.py`: genera los VectorDrawable del logo desde `docs/*.svg` |
 
 ## Compilar y probar
@@ -37,28 +37,40 @@ El agente debug lleva `android:testOnly="true"`, así que en desarrollo el Devic
 adb shell dpm remove-active-admin co.intact.argos.agent/.AgentAdminReceiver
 ```
 
-## Kiosco y desbloqueo (F2)
+## Enrolamiento, kiosco y desbloqueo (F2 y F3)
 
-**Atención:** al quedar como Device Owner, el agente debug **entra de inmediato en KIOSCO**. La depuración USB
-nunca se desactiva en debug.
+El agente entra en **KIOSCO solo después de enrolarse**. La depuración USB nunca se desactiva en debug.
 
 ```bash
-./gradlew :tools:cli:installDist
+./gradlew :tools:cli:installDist :mock-server:installDist
 CLI=tools/cli/build/install/argos-cli/bin/argos-cli
-$CLI dev init                 # llaves en ~/.argos-dev (o ARGOS_DEV_DIR); después recompilar el agente
+$CLI dev init                                  # llave del mock en ~/.argos-dev (o ARGOS_DEV_DIR)
 scripts/verify-f1.sh
-scripts/verify-f2.sh          # --reboot prueba además el reinicio
+scripts/verify-f2.sh                           # --reboot prueba además el reinicio
+scripts/verify-f3.sh
 ```
 
-En la pistola: `requestMaintenance()` (botón "Modo técnico" del testclient) abre el panel; 7 toques en el logo
-muestran el reto `XXXX-NNNNNN`. Con el ID del equipo:
+Los scripts levantan y detienen su propio mock-server. Para enrolar a mano (mock corriendo, sin Wi-Fi):
+
+```bash
+./gradlew :mock-server:run                     # en otra terminal (PORT=… si 8080 está ocupado; la CLI usa --server)
+adb reverse tcp:8080 tcp:8080
+TOKEN=$($CLI enroll-token create --tenant t_demo)
+adb shell "am broadcast -n co.intact.argos.agent/.debug.DebugCommandsReceiver --es cmd enroll --es value 'http://localhost:8080|$TOKEN'"
+```
+
+En producción el QR de aprovisionamiento trae los extras `enrollmentToken` y `apiUrl`, y la app se compila con
+`ARGOS_API_PINS="sha256/…,sha256/…"` (llave del servidor y respaldo). Sin HTTPS y dos pines, un release no se conecta.
+
+Desbloqueo local: `requestMaintenance()` (botón "Modo técnico" del testclient) abre el panel; 7 toques en el logo
+muestran el reto `XXXX-NNNNNN`:
 
 ```bash
 $CLI unlock qr   --device dev-xxxxxxxx --challenge XXXX-NNNNNN   # PNG para escanear
 $CLI unlock code --device dev-xxxxxxxx --challenge XXXX-NNNNNN   # 8 dígitos
 ```
 
-Un APK de release de F2 no tiene llaves de desbloqueo, así que **no entra en kiosco** (se queda aprovisionando).
+Contrato con el servidor: [docs/agent-api.md](docs/agent-api.md).
 
 ## `trustedCallers` en F1
 

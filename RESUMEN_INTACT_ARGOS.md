@@ -4,11 +4,16 @@ Actualizado: 16-dic-2026. Fuente de verdad: [docs/SDD_argos-agent.md](docs/SDD_a
 
 ## 1. Dónde vamos
 
-| Fase | Rama | Estado |
+| Fase (SDD §13) | Qué entrega | Estado |
 |---|---|---|
-| **F1 · J8 · SCRUM-81** | `feature/f1-scrum-81` → PR #1 contra `main` | ✅ Terminada. CI en verde (compilación, lint, pruebas, Device Owner en emulador API 31 y 33). **Falta: hacer merge del PR #1.** |
-| **F2 · J9 · SCRUM-83 (parte local)** | `feature/f2-scrum-83` (sale de F1) | 🟡 Código completo y probado en la pistola; falta CI y pendientes de §2. Sin PR todavía |
-| F3–F6 | — | Pendientes |
+| **F1** · SCRUM-81 | Proyecto, CI, Device Owner, AIDL, auditoría | ✅ En `main` (PR #1) |
+| **F2** · SCRUM-83 (local) | Kiosco, modo técnico, bloqueo, QR y código | ✅ En `main` (PR #2). Faltan pruebas físicas (§2) |
+| **F3** · SCRUM-203 | Enrolamiento, identidad, token, heartbeat | 🟡 Probada en la pistola; [PR #3](https://github.com/parrajuan612/argos-agent/pull/3) abierto (su CI y el merge se ven ahí) |
+| **F4** · SCRUM-83 (remota) + SCRUM-86 | Comandos, licencia, política firmada, Wi-Fi | ⬜ Siguiente |
+| **F5** · SCRUM-218 | Actualización e instalación silenciosas | ⬜ |
+| **F6** | Prueba en N78 real, aprovisionamiento por QR, checklist | ⬜ Necesita la N78 |
+
+Van 2 fases en `main` y una en revisión, de 6.
 
 ### F1 (hecho)
 - Módulos: `agent`, `agent-api` (AIDL `IArgosAgent`, AAR), `testclient`, `mock-server` (Ktor, rutas §10 en 501), `tools/cli` (`argos-cli ping`).
@@ -25,24 +30,56 @@ Actualizado: 16-dic-2026. Fuente de verdad: [docs/SDD_argos-agent.md](docs/SDD_a
 - SDD actualizado: `deviceTimezone` y `com.vault.argos` en §9.1; pendiente de §15 resuelto.
 - 57 pruebas unitarias en verde, lint sin avisos.
 
-## 2. Qué falta de F2
+### F3 (identidad y API del agente; contrato en `docs/agent-api.md`)
+- Enrolamiento: llave EC P-256 del Keystore (firma) y una segunda RSA-2048 (solo para recibir el secreto HMAC); sesión por reto-respuesta y JWT EdDSA de 15 min.
+- Un equipo nuevo entra a KIOSCO **solo después de enrolarse** (producción: extras `enrollmentToken` y `apiUrl` del QR; desarrollo: comando `enroll` por adb).
+- Heartbeat cada 15 min con WorkManager, con pinning de certificados (release exige HTTPS y 2 pines en `ARGOS_API_PINS`).
+- El QR de desbloqueo se valida con la hora del servidor, contada con el reloj monotónico.
+- `getDeviceIdentity` / `getDeviceToken` reales por AIDL. Fondo de pantalla Intact (§17, faltaba de F2).
+- `mock-server` implementa las rutas y guarda su estado en `~/.argos-dev/`; la CLI crea tokens de enrolamiento y QR.
+- Verificado en la pistola el 16-dic: `verify-f1.sh`, `verify-f2.sh --reboot` y `verify-f3.sh` en verde; QR aceptado con el reloj atrasado 8 min (antes y después del contacto) y adelantado 30 min.
 
-Construido y **probado en la pistola física (API 31) el 16-dic**: `verify-f1.sh` y `verify-f2.sh --reboot` en verde.
-Revisados en pantalla: kiosco con la app Argos demo, panel, 7 toques, reto con vista de cámara, código de 8 dígitos,
-modo técnico con banda y "Terminar", bloqueo, y actualización del agente estando en kiosco.
+## 2. Qué falta
 
-Falta:
+### Para cerrar F3
+1. CI del PR #3 en verde (`verify-f3` se estrena en el emulador) y merge.
 
-1. **Escanear un QR real** con la cámara (`argos-cli unlock qr`); la lectura del token se probó por adb.
-2. Descubrir los paquetes del fabricante para `DevPolicy.VENDOR_PACKAGES` (lectura RFID dentro del kiosco).
-3. Ver el job de emulador en CI (`verify-f2` nunca ha corrido en emulador).
-4. Probar el APK de release minificado en un equipo (R8 solo se ha compilado).
-5. PR de F2 contra `main`, después del merge del PR #1.
+### Pruebas físicas pendientes (arrastradas de F2 y F3)
+- Escanear un QR real con la cámara; la lectura del token se probó por adb.
+- Lectura RFID dentro del kiosco: descubrir los paquetes del fabricante para `DevPolicy.VENDOR_PACKAGES`.
+- APK de release minificado en un equipo (R8 solo se ha compilado).
 
-**Por decidir:** el QR tolera solo 2 min de diferencia de reloj. La pistola de pruebas, sin red, estaba 8 min
-atrasada y rechazó un token válido (`NOT_YET_VALID`). En sitio sin internet solo serviría el código de 8 dígitos.
+### F4 (siguiente)
+- Comandos remotos en la respuesta del heartbeat, firmados, con `ack`: `LOCK`/`UNLOCK`, `START`/`END_MAINTENANCE`, `SYNC_POLICY`, `REBOOT`, `RESET_APP_DATA`, `WIPE`, `COLLECT_DIAGNOSTICS`.
+- Licencia firmada de 7 días (§7) y aviso 48 h antes.
+- Política firmada del servidor en lugar de `DevPolicy`, con `trustedCallers`, `appConfig` y Wi-Fi.
+- Aceptación: `LOCK`/`UNLOCK` desde la CLI en ≤ 1 latido; licencia vencida bloquea; política con firma inválida se rechaza y se conserva la anterior; `RESET_APP_DATA` se niega con datos sin sincronizar.
+- Cuidado: `WIPE` borra el equipo; **no probarlo en la única pistola** sin decidirlo antes.
 
-**Criterios de aceptación F2 (§13):** tras reinicio vuelve a KIOSCO; no se sale con botones de sistema; QR válido abre mantenimiento y vence solo; QR reusado o vencido se rechaza; 5 códigos fallidos → espera; todo auditado.
+### F5 y F6
+- F5: manifiesto firmado, instalación silenciosa, autoactualización, canal canary.
+- F6: N78 real, aprovisionamiento por QR (§12) y checklist de entrega.
+
+### Fuera del código
+| Quién | Qué |
+|---|---|
+| Alexis | Confirmar `com.vault.argos`, contrato AIDL y botón "Modo técnico" en la app |
+| Juanda | Cláusulas de bloqueo por licencia y aviso de datos (Ley 1581) |
+| Rayoutek | Cotización de firmware con marca (§17) y cómo excluir el agente de DuraSpeed |
+| Juan / Alexis | Llaves de producción en OCI Vault, 2 respaldos fuera de línea (§11) |
+| Juan | Endpoints `/agent` en el servidor real (hoy solo el mock) |
+
+### Cosas a vigilar
+
+- **DuraSpeed** (función de MediaTek activa en la pistola): con la app Argos al frente bloqueó a veces el comando de
+  depuración enviado por adb (`suppress to start process of staticReceiver`). El arranque, el vencimiento del
+  mantenimiento, "Terminar" (también con Ajustes al frente) y el heartbeat periódico sí llegaron, en plazos de
+  minutos. Si `verify-*.sh` dice que el agente no responde, traerlo al frente y repetir. Falta observarlo tras horas
+  de uso.
+- **Atestación (F4):** lleva como reto el primer token de enrolamiento; si ese intento falla y se usa otro token, el
+  certificado queda con el reto viejo. Resolverlo antes de que el servidor la verifique.
+- **Reloj y licencia (F4):** la política exige hora automática; en una pistola sin internet hay que confirmar que el
+  reloj no quede mal sin forma de corregirlo.
 
 ## 3. Decisiones tomadas (no re-preguntar)
 
@@ -57,13 +94,12 @@ atrasada y rechazó un token válido (`NOT_YET_VALID`). En sitio sin internet so
 - `deviceTimezone: "America/Bogota"` en la política (las pistolas vienen en `Asia/Shanghai`; la hora en sí está bien).
 - BouncyCastle para Ed25519; R8 en release.
 - Lector de QR: cámara + ZXing (no el SDK del motor de códigos).
-- Tokens de prueba generados por la CLI con llaves de desarrollo hasta F3.
+- F3: el QR y el código los firma el mock-server con llaves de desarrollo (`argos-cli unlock … --server`); la llave de producción irá en OCI Vault.
+- F3: puerto del mock en los scripts `18080` (`ARGOS_MOCK_PORT`); se expone al equipo con `adb reverse`, sin Wi-Fi.
 
 ## 4. Qué revisar al retomar
 
-- [ ] **Merge del PR #1** (CI ya en verde): https://github.com/parrajuan612/argos-agent/pull/1
-- [ ] Después del merge, `feature/f2-scrum-83` ya contiene F1; se puede seguir en ella y abrir su PR contra `main`.
-- [ ] Alinear `main` local: `git checkout main && git pull` (si el `main` local tiene el commit viejo `d816808`: `git reset --hard origin/main`).
+- [ ] Alinear `main` local: `git checkout main && git pull`.
 - [ ] Crear en GitHub los secretos de firma (llave de **desarrollo**): `AGENT_KEYSTORE_B64`, `AGENT_KEYSTORE_PASSWORD`, `AGENT_KEY_ALIAS`, `AGENT_KEY_PASSWORD`. Opcional: variable `ARGOS_TRUSTED_CALLERS`.
 - [ ] Con Alexis: paquete `com.vault.argos`, contrato AIDL y botón "Modo técnico" (`requestMaintenance()`).
 - [ ] Paquetes del fabricante para el kiosco. Candidatos vistos en la pistola: `com.pda.zebrascannerservice`, `com.pda.huoniscannerservice`, `com.pda.dlscanservice`, `com.niaoniao.scanner`, `com.pda.adminsetings`.
@@ -86,11 +122,12 @@ Dos opciones:
 
 ```bash
 git clone git@github.com:parrajuan612/argos-agent.git && cd argos-agent
-git checkout feature/f2-scrum-83
+git checkout feature/f3-scrum-203
 # Requisitos: JDK 17+ (sirve el JBR de Android Studio), Android SDK con platform 37 y build-tools 36.
 export JAVA_HOME=/ruta/a/jdk ANDROID_HOME=~/Android/Sdk     # o local.properties con sdk.dir=...
 ./gradlew ktlintCheck lint :protocol:test :agent:testDebugUnitTest :agent-api:testDebugUnitTest :mock-server:test :tools:cli:test assembleDebug
 scripts/verify-f1.sh --no-build      # con la pistola conectada (ver sección 5)
+scripts/verify-f2.sh && scripts/verify-f3.sh
 ```
 
 Notas:

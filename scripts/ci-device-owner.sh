@@ -10,6 +10,8 @@ log=${DEVICE_LOG:-device-owner.log}
   scripts/verify-f1.sh --no-build
   echo "### verify-f2"
   scripts/verify-f2.sh
+  echo "### verify-f3"
+  scripts/verify-f3.sh
   echo "### connectedDebugAndroidTest"
   ./gradlew --console=plain :agent:connectedDebugAndroidTest
 } 2>&1 | tee -a "$log"

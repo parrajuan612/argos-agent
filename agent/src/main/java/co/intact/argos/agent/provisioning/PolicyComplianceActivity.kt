@@ -7,10 +7,11 @@ import co.intact.argos.agent.agentApp
 import co.intact.argos.agent.audit.AuditActor
 import co.intact.argos.agent.audit.AuditResult
 import co.intact.argos.agent.audit.AuditType
+import co.intact.argos.agent.enrollmentFromExtras
 
 /**
  * `ADMIN_POLICY_COMPLIANCE` (obligatorio desde Android 12): el asistente pide aplicar la política
- * antes de terminar. En F1 solo se audita y se acepta; F3/F4 enrolan y aplican la política aquí.
+ * antes de terminar. Pide el enrolamiento (se completa en segundo plano); la política firmada llega en F4.
  */
 class PolicyComplianceActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -21,6 +22,7 @@ class PolicyComplianceActivity : Activity() {
             "extras=${adminExtrasKeys(intent)}",
             AuditResult.OK,
         )
+        enrollmentFromExtras(intent)?.let(agentApp::requestEnrollment)
         setResult(RESULT_OK)
         finish()
     }

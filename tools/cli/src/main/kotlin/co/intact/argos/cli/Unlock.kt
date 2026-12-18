@@ -1,6 +1,10 @@
 package co.intact.argos.cli
 
 import co.intact.argos.protocol.DevKeys
+import co.intact.argos.protocol.EnrollmentTokenRequest
+import co.intact.argos.protocol.EnrollmentTokenResponse
+import co.intact.argos.protocol.UnlockTokenRequest
+import co.intact.argos.protocol.UnlockTokenResponse
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.Context
@@ -29,6 +33,27 @@ private class Group(
 
 fun dev(): CliktCommand = Group("dev", "Herramientas de desarrollo.").subcommands(DevInit())
 
+fun enrollToken(): CliktCommand = Group("enroll-token", "Tokens de enrolamiento (§8).").subcommands(EnrollTokenCreate())
+
+private class EnrollTokenCreate : CliktCommand(name = "create") {
+    private val server by serverOption()
+    private val tenant by option("--tenant", help = "Cliente al que queda ligado el equipo").required()
+
+    override fun help(context: Context) = "Crea un token de un solo uso, vigente 24 h."
+
+    override fun run() {
+        val response =
+            adminPost(
+                server,
+                "/admin/v1/enrollment-tokens",
+                EnrollmentTokenRequest.serializer(),
+                EnrollmentTokenRequest(tenant),
+                EnrollmentTokenResponse.serializer(),
+            )
+        echo(response.enrollmentToken)
+    }
+}
+
 fun unlock(): CliktCommand =
     Group("unlock", "Desbloqueo local de una pistola (§6).").subcommands(UnlockQr(), UnlockCode())
 
@@ -36,7 +61,7 @@ private class DevInit : CliktCommand(name = "init") {
     private val dir by option("--dir", help = "Carpeta de las llaves").file().default(DevKeys.defaultDir())
     private val force by option("--force", help = "Reemplaza las llaves existentes").flag()
 
-    override fun help(context: Context) = "Crea las llaves de desarrollo. Después hay que recompilar el agente debug."
+    override fun help(context: Context) = "Crea la llave de desarrollo del mock-server."
 
     override fun run() {
         if (!force && DevKeys.load(dir) != null) {
@@ -44,23 +69,26 @@ private class DevInit : CliktCommand(name = "init") {
             return
         }
         DevKeys.generate().save(dir)
-        echo("Llaves de desarrollo creadas en $dir. No las subas al repositorio.")
+        echo("Llave de desarrollo creada en $dir. No la subas al repositorio.")
     }
 }
 
 private abstract class UnlockCommand(
     name: String,
 ) : CliktCommand(name = name) {
+    private val server by serverOption()
     private val device by option("--device", help = "ID del equipo (dev-xxxxxxxx)").required()
     private val challenge by option("--challenge", help = "Reto que muestra la pistola (XXXX-NNNNNN)").required()
     private val minutes by option("--minutes", help = "Duración del modo técnico").int().default(30)
-    private val dir by option("--dir", help = "Carpeta de las llaves").file().default(DevKeys.defaultDir())
 
-    protected fun grant(): DevKeys.Grant {
-        val keys = DevKeys.load(dir) ?: throw CliktError("No hay llaves en $dir: corre `argos-cli dev init`.")
-        return keys.grant(device, challenge, minutes, System.currentTimeMillis() / 1000)
-            ?: throw CliktError("El reto no es de $device o la duración no está entre 1 y 30 minutos.")
-    }
+    protected fun grant(): UnlockTokenResponse =
+        adminPost(
+            server,
+            "/admin/v1/devices/$device/unlock-token",
+            UnlockTokenRequest.serializer(),
+            UnlockTokenRequest(challenge, minutes),
+            UnlockTokenResponse.serializer(),
+        )
 }
 
 private class UnlockQr : UnlockCommand("qr") {

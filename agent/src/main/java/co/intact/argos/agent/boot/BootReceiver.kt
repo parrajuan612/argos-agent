@@ -17,6 +17,7 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_LOCKED_BOOT_COMPLETED, Intent.ACTION_BOOT_COMPLETED -> {
                 coordinator.dispatch(AgentEvent.Boot)
                 coordinator.start()
+                context.agentApp.resumeNetworkWork()
             }
             Intent.ACTION_MY_PACKAGE_REPLACED -> coordinator.start()
         }

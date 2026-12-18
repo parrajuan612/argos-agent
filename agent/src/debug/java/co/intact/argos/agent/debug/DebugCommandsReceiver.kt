@@ -4,10 +4,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import androidx.work.WorkManager
 import co.intact.argos.agent.agentApp
+import co.intact.argos.agent.identity.PendingEnrollment
+import co.intact.argos.agent.net.AgentWork
 import co.intact.argos.agent.state.AgentEvent
 import co.intact.argos.agent.state.EndCause
 import co.intact.argos.agent.state.LockReason
+import co.intact.argos.agent.unlock.PrefsUnlockStore
+import co.intact.argos.agent.unlock.UnlockState
 import co.intact.argos.agent.unlock.enterMaintenance
 
 /**
@@ -21,10 +26,30 @@ class DebugCommandsReceiver : BroadcastReceiver() {
         intent: Intent,
     ) {
         val app = context.agentApp
+        val command = intent.getStringExtra("cmd")
         app.coordinator.start()
         val value = intent.getStringExtra("value").orEmpty()
         val extra =
-            when (intent.getStringExtra("cmd")) {
+            when (command) {
+                // value = "http://localhost:8080|<token>". Vuelve a enrolar aunque ya lo estuviera.
+                "enroll" -> {
+                    app.identity.reset()
+                    PrefsUnlockStore(context).save(UnlockState())
+                    app.requestEnrollment(PendingEnrollment(value.substringAfter('|'), value.substringBefore('|')))
+                    "pedido"
+                }
+                // Intervalo, en minutos, con el que quedó programado el latido periódico.
+                "schedule" ->
+                    "periodicMin=" +
+                        WorkManager
+                            .getInstance(context)
+                            .getWorkInfosForUniqueWork(AgentWork.HEARTBEAT)
+                            .get()
+                            .firstOrNull()
+                            ?.periodicityInfo
+                            ?.repeatIntervalMillis
+                            ?.div(60_000)
+                "heartbeat" -> "pedido".also { app.heartbeatNow() }
                 "lock" -> app.coordinator.dispatch(AgentEvent.Lock(LockReason.ADMIN, value)).rejection
                 "unlock" -> app.coordinator.dispatch(AgentEvent.Unlock).rejection
                 "end" -> app.coordinator.dispatch(AgentEvent.EndMaintenance(EndCause.USER)).rejection
@@ -33,7 +58,7 @@ class DebugCommandsReceiver : BroadcastReceiver() {
                 else -> null
             }
         val result =
-            "mode=${app.coordinator.status.mode} device=${app.deviceId} " +
+            "mode=${app.coordinator.status.mode} device=${app.deviceId} enrolled=${app.identity.enrolled} " +
                 "challenge=${app.unlockVerifier.challengeText()} result=${extra.orEmpty()}"
         Log.i("ArgosDebug", result)
         resultData = result
