@@ -8,6 +8,7 @@ import co.intact.argos.agent.net.ApiException
 import co.intact.argos.agent.net.HeartbeatSender
 import co.intact.argos.protocol.ChallengeRequest
 import co.intact.argos.protocol.CommandAck
+import co.intact.argos.protocol.ReleasesResponse
 import co.intact.argos.protocol.WifiSecretsResponse
 import co.intact.argos.protocol.ChallengeResponse
 import co.intact.argos.protocol.Ed25519
@@ -99,6 +100,18 @@ class IdentityManagerTest {
             override fun policy(token: String): PolicyResponse = PolicyResponse("firmada")
 
             override fun wifiSecrets(token: String) = WifiSecretsResponse("firmado")
+
+            override fun releases(
+                token: String,
+                channel: String,
+            ) = ReleasesResponse(emptyList())
+
+            override fun download(
+                token: String,
+                url: String,
+                to: java.io.File,
+            ) = Unit
+
 
             override fun ack(
                 token: String,

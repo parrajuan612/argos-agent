@@ -12,19 +12,28 @@ import co.intact.argos.protocol.License
 import co.intact.argos.protocol.Policy
 import co.intact.argos.protocol.PolicyResponse
 import co.intact.argos.protocol.PublishPolicyResponse
+import co.intact.argos.protocol.PublishReleaseResponse
 import co.intact.argos.protocol.PutWifiSecretRequest
 import co.intact.argos.protocol.PutWifiSecretResponse
+import co.intact.argos.protocol.ReleaseManifest
+import co.intact.argos.protocol.ReleasesResponse
 import co.intact.argos.protocol.SecretEnvelope
 import co.intact.argos.protocol.SignedDocument
 import co.intact.argos.protocol.WifiSecrets
 import co.intact.argos.protocol.WifiSecretsResponse
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.request.receive
+import io.ktor.server.response.respondBytes
 import io.ktor.server.routing.RoutingContext
+import java.security.MessageDigest
 
 private const val COMMAND_MILLIS = 24 * 60 * 60 * 1000L
 private const val DAY_MILLIS = 24 * 60 * 60 * 1000L
 private const val MAX_MAINTENANCE_MINUTES = 30
 private const val MIN_HEARTBEAT_MINUTES = 15
+private const val SHA256_HEX = 64
+private const val HEX = "0123456789ABCDEF"
 private val WIFI_SECURITY = setOf("OPEN", "WPA2")
 
 /** Comandos, política y licencia (F4). */
@@ -110,6 +119,66 @@ internal class Management(
         val published = store.policy(device.tenantId) ?: return fail(HttpStatusCode.NotFound, "sin_politica")
         reply(PolicyResponse.serializer(), PolicyResponse(published.signed))
     }
+
+    suspend fun releases(
+        context: RoutingContext,
+        device: Device,
+    ) = with(context) {
+        val channel = call.request.queryParameters["channel"] ?: "stable"
+        reply(ReleasesResponse.serializer(), ReleasesResponse(store.releases(channel).map { it.signed }))
+    }
+
+    suspend fun apk(context: RoutingContext) =
+        with(context) {
+            val bytes =
+                store.apk(call.parameters["sha256"].orEmpty())
+                    ?: return fail(HttpStatusCode.NotFound, "apk_desconocido")
+            call.respondBytes(bytes, ContentType.Application.OctetStream)
+        }
+
+    /** El APK va en el cuerpo; los datos del manifiesto en la consulta. El hash lo calcula el servidor. */
+    suspend fun publishRelease(context: RoutingContext) =
+        with(context) {
+            val query = call.request.queryParameters
+            val apk = call.receive<ByteArray>()
+            val versionCode = query["versionCode"]?.toLongOrNull()
+            val packageName = query["package"].orEmpty()
+            val cert = query["certSha256"].orEmpty().uppercase()
+            val rollout = query["rollout"]?.toIntOrNull() ?: 100
+            val channel = call.parameters["channel"].orEmpty()
+            when {
+                apk.isEmpty() -> return fail(HttpStatusCode.BadRequest, "apk_vacio")
+                versionCode == null || versionCode <= 0 -> return fail(HttpStatusCode.BadRequest, "falta_version_code")
+                packageName.isBlank() -> return fail(HttpStatusCode.BadRequest, "falta_paquete")
+                cert.length != SHA256_HEX || !cert.all { it in HEX } -> return fail(
+                    HttpStatusCode.BadRequest,
+                    "cert_invalido",
+                )
+                rollout !in 0..100 -> return fail(HttpStatusCode.BadRequest, "rollout_fuera_de_rango")
+            }
+            val sha256 = MessageDigest.getInstance("SHA-256").digest(apk).joinToString("") { "%02x".format(it) }
+            val manifest =
+                ReleaseManifest(
+                    channel = channel,
+                    packageName = packageName,
+                    versionCode = versionCode!!,
+                    versionName = query["versionName"].orEmpty(),
+                    url = "/agent/v1/apk/$sha256",
+                    sha256 = sha256,
+                    signingCertSha256 = cert,
+                    minAgentVersion = query["minAgentVersion"]?.toLongOrNull() ?: 0,
+                    rollout = rollout,
+                )
+            val signed =
+                SignedDocument.issue(
+                    keys.privateKey,
+                    SignedDocument.RELEASE,
+                    ReleaseManifest.serializer(),
+                    manifest,
+                )
+            store.putRelease(PublishedRelease(manifest, signed), apk)
+            reply(PublishReleaseResponse.serializer(), PublishReleaseResponse(sha256, versionCode))
+        }
 
     /** Las contraseñas que pide la política del cliente, cada una cifrada para este equipo y todo firmado. */
     suspend fun wifiSecrets(

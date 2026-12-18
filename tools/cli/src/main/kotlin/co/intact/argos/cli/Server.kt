@@ -34,6 +34,22 @@ internal fun <R> adminSend(
     path: String,
     body: String,
     responseSerializer: KSerializer<R>,
+): R = adminSendBody(method, server, path, body, responseSerializer)
+
+internal fun <R> adminSendBytes(
+    method: HttpMethod,
+    server: String,
+    path: String,
+    body: ByteArray,
+    responseSerializer: KSerializer<R>,
+): R = adminSendBody(method, server, path, body, responseSerializer)
+
+private fun <R> adminSendBody(
+    method: HttpMethod,
+    server: String,
+    path: String,
+    body: Any,
+    responseSerializer: KSerializer<R>,
 ): R =
     runBlocking {
         try {

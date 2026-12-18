@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Application
 import android.app.admin.DevicePolicyManager
 import android.content.Context
+import android.content.pm.PackageManager
 import co.intact.argos.protocol.HeartbeatRequest
 import co.intact.argos.agent.net.HttpAgentApi
 import co.intact.argos.agent.net.HeartbeatSender
@@ -31,10 +32,16 @@ import co.intact.argos.agent.commands.CommandRunner
 import co.intact.argos.agent.commands.PrefsSeenCommands
 import co.intact.argos.agent.audit.AuditResult
 import co.intact.argos.agent.kiosk.KioskHomeActivity
+import co.intact.argos.agent.update.AndroidApkInspector
+import co.intact.argos.agent.update.AndroidApkInstaller
+import co.intact.argos.agent.update.DeviceConditions
+import co.intact.argos.agent.update.PrefsUpdateStore
+import co.intact.argos.agent.update.UpdateManager
 import co.intact.argos.agent.wifi.AndroidWifiConfigurator
 import co.intact.argos.agent.wifi.PrefsWifiStore
 import co.intact.argos.agent.wifi.WifiSync
 import android.net.wifi.WifiManager
+import co.intact.argos.agent.identity.NotEnrolledException
 import co.intact.argos.agent.license.LeaseAlarm
 import co.intact.argos.agent.license.LeaseGuard
 import co.intact.argos.agent.license.LicenseManager
@@ -61,6 +68,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArraySet
 
@@ -130,6 +138,47 @@ class ArgosAgentApp :
     private fun syncPolicyAndWifi(serverVersion: Long) {
         policySync.sync(serverVersion)
         wifiSync.sync()
+        identity.identity?.let { AgentWork.checkUpdates(this, isLocal(it.apiUrl), explicit = false) }
+    }
+
+    private fun checkUpdatesNow() {
+        identity.identity?.let { AgentWork.checkUpdates(this, isLocal(it.apiUrl), explicit = true) }
+    }
+
+    val updates: UpdateManager by lazy {
+        fun installed(packageName: String) =
+            try {
+                packageManager.getPackageInfo(packageName, 0).longVersionCode
+            } catch (_: PackageManager.NameNotFoundException) {
+                null
+            }
+
+        fun api() = api(identity.identity?.apiUrl ?: throw NotEnrolledException())
+        UpdateManager(
+            store = PrefsUpdateStore(this),
+            serverKeys = ::serverKeys,
+            policy = ::policy,
+            agentPackage = packageName,
+            agentVersionCode = { installed(packageName) ?: 0 },
+            installedVersionCode = ::installed,
+            deviceId = { identity.identity?.deviceId },
+            conditions = {
+                DeviceConditions(
+                    busy = appReport.busy,
+                    batteryPct = DeviceTelemetry.batteryPct(this),
+                    charging = DeviceTelemetry.charging(this),
+                    // Contra el mock local (adb reverse) la red del equipo no importa: no se baja nada por ella.
+                    metered = getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered && identity.identity?.apiUrl?.let(::isLocal) != true,
+                )
+            },
+            now = { identity.serverNow() },
+            fetchReleases = { channel -> api().releases(identity.token().value, channel).releases },
+            download = { url, to -> api().download(identity.token().value, url, to) },
+            inspector = AndroidApkInspector(this),
+            installer = AndroidApkInstaller(this),
+            workDir = { File(cacheDir, "updates") },
+            audit = { detail, result -> auditLog.log(AuditType.INSTALL, AuditActor.REMOTE, detail, result) },
+        )
     }
 
     private val endpoints by lazy {
@@ -221,7 +270,7 @@ class ArgosAgentApp :
             homePackage = { policy().kiosk.homePackage },
             unsyncedCount = { appReport.unsyncedCount },
             appBusy = { appReport.busy },
-            actions = AndroidCommandActions(dpm, AgentAdminReceiver.component(this), ::diagnostics),
+            actions = AndroidCommandActions(dpm, AgentAdminReceiver.component(this), ::checkUpdatesNow, ::diagnostics),
             audit = { type, detail, result -> auditLog.log(type, AuditActor.REMOTE, detail, result) },
         )
     }
@@ -339,6 +388,7 @@ class ArgosAgentApp :
     override fun onCreate() {
         super.onCreate()
         appScope.launch { auditLog.prune() }
+        appScope.launch { updates.reconcile() }
         coordinator.start()
         leaseGuard.check()
         resumeNetworkWork()

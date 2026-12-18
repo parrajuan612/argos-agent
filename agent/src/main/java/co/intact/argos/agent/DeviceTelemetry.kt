@@ -41,6 +41,8 @@ object DeviceTelemetry {
     fun batteryPct(context: Context): Int =
         context.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
 
+    fun charging(context: Context): Boolean = context.getSystemService(BatteryManager::class.java).isCharging
+
     fun wifiRssi(context: Context): Int? {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return null

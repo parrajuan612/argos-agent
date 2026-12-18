@@ -14,6 +14,8 @@ log=${DEVICE_LOG:-device-owner.log}
   scripts/verify-f3.sh
   echo "### verify-f4"
   scripts/verify-f4.sh
+  echo "### verify-f5"
+  scripts/verify-f5.sh
   echo "### connectedDebugAndroidTest"
   ./gradlew --console=plain :agent:connectedDebugAndroidTest
 } 2>&1 | tee -a "$log"

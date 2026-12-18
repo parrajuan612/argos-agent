@@ -42,6 +42,12 @@ class DebugCommandsReceiver : BroadcastReceiver() {
                     app.requestEnrollment(PendingEnrollment(value.substringAfter('|'), value.substringBefore('|')))
                     "pedido"
                 }
+                // Olvida la política del servidor: vuelve a regir la local de desarrollo (y se aplica).
+                "policyreset" -> {
+                    app.policies.reset()
+                    app.coordinator.policyChanged()
+                    "ok"
+                }
                 // Intervalo, en minutos, con el que quedó programado el latido periódico.
                 "schedule" ->
                     "periodicMin=" +
@@ -62,6 +68,8 @@ class DebugCommandsReceiver : BroadcastReceiver() {
                         "lockInfo=${dpm.deviceOwnerLockScreenInfo.toString().replace(' ', '_')} " +
                         "app=" + restrictions.keySet().sorted().joinToString(",") { "$it:${restrictions.get(it)}" }
                 }
+                // value = true|false: la app Argos dice que está ocupada (setBusy).
+                "busy" -> value.toBoolean().also { app.appReport.busy = it }.toString()
                 "lock" -> app.coordinator.dispatch(AgentEvent.Lock(LockReason.ADMIN, value)).rejection
                 "unlock" -> app.coordinator.dispatch(AgentEvent.Unlock).rejection
                 "end" -> app.coordinator.dispatch(AgentEvent.EndMaintenance(EndCause.USER)).rejection

@@ -48,8 +48,10 @@ android {
         applicationId = "co.intact.argos.agent"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
+        // Las pruebas de actualización construyen una versión mayor: -PagentVersionCode=2
+        versionCode = (providers.gradleProperty("agentVersionCode").orNull ?: "1").toInt()
         versionName = "0.1.0"
+        manifestPlaceholders["agentTestOnly"] = providers.gradleProperty("agentTestOnly").orNull ?: "true"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

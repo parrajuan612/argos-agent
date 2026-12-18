@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit
 class AndroidCommandActions(
     private val dpm: DevicePolicyManager,
     private val admin: ComponentName,
+    private val checkUpdate: () -> Unit,
     private val diagnostics: () -> String,
 ) : CommandActions {
     override fun resetAppData(packageName: String): Boolean {
@@ -22,6 +23,8 @@ class AndroidCommandActions(
     }
 
     override fun reboot() = dpm.reboot(admin)
+
+    override fun checkUpdate() = checkUpdate.invoke()
 
     override fun wipe() = dpm.wipeData(0)
 

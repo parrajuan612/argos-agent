@@ -26,6 +26,9 @@ interface CommandActions {
 
     fun reboot()
 
+    /** Pide una búsqueda de versiones sin esperar la ventana horaria. */
+    fun checkUpdate()
+
     fun wipe()
 
     /** Resumen del equipo para soporte; va a la auditoría. */
@@ -122,7 +125,13 @@ class CommandRunner(
 
             CommandType.SYNC_POLICY -> finish(command, CommandAck(CommandStatus.DONE, "la política se baja en este latido"))
 
-            CommandType.CHECK_UPDATE -> finish(command, CommandAck(CommandStatus.REFUSED, "no_implementado"))
+            CommandType.CHECK_UPDATE ->
+                if (appBusy() && !command.force) {
+                    finish(command, CommandAck(CommandStatus.REFUSED, "app_ocupada"))
+                } else {
+                    actions.checkUpdate()
+                    finish(command, CommandAck(CommandStatus.DONE, "buscando versión nueva"))
+                }
 
             CommandType.COLLECT_DIAGNOSTICS -> finish(command, CommandAck(CommandStatus.DONE, actions.diagnostics()))
 

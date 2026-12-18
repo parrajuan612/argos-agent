@@ -29,6 +29,9 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Para saber qué versión de la app Argos hay instalada (actualización remota). -->
+        <package android:name="com.vault.argos" />
+        <package android:name="com.vault.argos.demo" />
     </queries>
 
     <application
@@ -148,6 +151,10 @@
 
         <receiver
             android:name=".license.LeaseReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".update.InstallResultReceiver"
             android:exported="false" />
 
         <!-- Servicio AIDL para la app Argos (SDD §9.5). Está exportado a propósito: la seguridad

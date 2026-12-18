@@ -111,10 +111,10 @@ class MockServerTest {
         }
 
     @Test
-    fun lasRutasDeFasesPosterioresRespondenNoImplementado() =
+    fun lasRutasDelEquipoPidenToken() =
         testApplication {
             application { module(keys, store) }
-            assertEquals(HttpStatusCode.NotImplemented, client.get("/agent/v1/releases").status)
+            assertEquals(HttpStatusCode.Unauthorized, client.get("/agent/v1/releases").status)
         }
 
     private suspend fun HttpClient.ticket(): String {

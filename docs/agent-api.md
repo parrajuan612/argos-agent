@@ -88,3 +88,18 @@ El agente descarta el documento si la firma, el equipo o el cliente no coinciden
 si falla algo.
 
 Admin (mock): `PUT /admin/v1/tenants/{id}/wifi-secrets/{ref}` con `{password}`; CLI: `argos-cli wifi set-secret`.
+
+## Actualización remota (F5)
+
+`GET /agent/v1/releases?channel=` (token del equipo) devuelve `{releases: [documento firmado]}`, uno por paquete, de tipo
+`argos-release`: `{channel, packageName, versionCode, versionName, url, sha256, signingCertSha256, minAgentVersion, rollout}`.
+`url` es absoluta (https) o relativa al servidor. En el mock el APK se baja por `GET /agent/v1/apk/{sha256}`.
+
+El agente instala solo si cumple todo: firma del manifiesto; canal de la política; paquete del agente o permitido en el
+kiosco; `versionCode` mayor al instalado; agente suficiente (`minAgentVersion`); grupo de despliegue (`rollout`, estable por
+equipo); ventana horaria `updates.window` en `updates.timezone` (o `CHECK_UPDATE`); app no ocupada; batería y red no medida.
+Después de bajar el archivo verifica su `sha256` y que el propio APK tenga el paquete, la versión y el certificado del
+manifiesto. Falla → reintento con espera creciente, máximo 3 por versión; un APK que no coincide no se reintenta.
+
+Admin (mock): `PUT /admin/v1/releases/{channel}?package=&versionCode=&versionName=&certSha256=&minAgentVersion=&rollout=`
+con el APK en el cuerpo; CLI: `argos-cli release publish`.

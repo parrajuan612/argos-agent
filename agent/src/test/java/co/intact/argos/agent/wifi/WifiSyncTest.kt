@@ -54,6 +54,17 @@ class WifiSyncTest {
 
             override fun policy(token: String) = error("no se usa")
 
+            override fun releases(
+                token: String,
+                channel: String,
+            ) = error("no se usa")
+
+            override fun download(
+                token: String,
+                url: String,
+                to: java.io.File,
+            ) = error("no se usa")
+
             override fun ack(
                 token: String,
                 commandId: String,

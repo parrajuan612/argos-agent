@@ -42,6 +42,10 @@ class CommandRunnerTest {
                 calls += "reboot"
             }
 
+            override fun checkUpdate() {
+                calls += "update"
+            }
+
             override fun wipe() {
                 calls += "wipe"
             }
@@ -183,6 +187,10 @@ class CommandRunnerTest {
     @Test
     fun diagnosticoYActualizacionPendiente() {
         assertEquals("diag", one(sign(CommandType.COLLECT_DIAGNOSTICS, "a"))?.ack?.detail)
-        assertEquals("no_implementado", one(sign(CommandType.CHECK_UPDATE, "b"))?.ack?.detail)
+        assertEquals(CommandStatus.DONE, one(sign(CommandType.CHECK_UPDATE, "b"))?.ack?.status)
+        assertEquals(listOf("update"), calls)
+        busy = true
+        assertEquals("app_ocupada", one(sign(CommandType.CHECK_UPDATE, "c"))?.ack?.detail)
+        assertEquals(CommandStatus.DONE, one(sign(CommandType.CHECK_UPDATE, "d", force = true))?.ack?.status)
     }
 }

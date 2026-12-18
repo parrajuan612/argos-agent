@@ -14,6 +14,7 @@ object SignedDocument {
     const val LICENSE = "argos-license"
     const val COMMAND = "argos-command"
     const val WIFI = "argos-wifi"
+    const val RELEASE = "argos-release"
 
     @Serializable
     private data class Header(

@@ -78,13 +78,15 @@ fun Application.module(
         get("/agent/v1/wifi-secrets") { server.authenticated(this) { management.wifiSecrets(this, it) } }
         get("/agent/v1/policy") { server.authenticated(this) { management.policy(this, it) } }
         post("/agent/v1/commands/{id}/ack") { server.authenticated(this) { management.ack(this, it) } }
-        get("/agent/v1/releases") { notImplemented("F5") }
+        get("/agent/v1/releases") { server.authenticated(this) { management.releases(this, it) } }
+        get("/agent/v1/apk/{sha256}") { server.authenticated(this) { management.apk(this) } }
         post("/agent/v1/events") { server.authenticated(this) { management.events(this, it) } }
 
         post("/admin/v1/enrollment-tokens") { server.enrollmentToken(this) }
         post("/admin/v1/devices/{id}/commands") { management.enqueue(this) }
         post("/admin/v1/devices/{id}/unlock-token") { server.unlockToken(this) }
         put("/admin/v1/tenants/{id}/policy") { management.publish(this) }
+        put("/admin/v1/releases/{channel}") { management.publishRelease(this) }
         put("/admin/v1/tenants/{id}/wifi-secrets/{ref}") { management.putWifiSecret(this) }
     }
 }
@@ -275,12 +277,4 @@ internal suspend fun RoutingContext.fail(
     code: String,
 ) {
     call.respondText("""{"error":"$code"}""", ContentType.Application.Json, status)
-}
-
-private suspend fun RoutingContext.notImplemented(phase: String) {
-    call.respondText(
-        """{"error":"not_implemented","phase":"$phase"}""",
-        ContentType.Application.Json,
-        HttpStatusCode.NotImplemented,
-    )
 }
